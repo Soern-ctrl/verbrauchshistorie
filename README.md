@@ -29,6 +29,33 @@ name: Strom
 decimals: 0
 ```
 
+## Mehrere Entitäten in einer Karte (Umschalter)
+
+Mit `entities` erscheint oben eine Chip-Leiste zum Umschalten, jede Entität hat ihren eigenen Modus und ihre Einheit:
+
+```yaml
+type: custom:verbrauchshistorie-card
+default_period: month
+entities:
+  - entity: sensor.og_power
+    mode: power
+    name: Strom
+  - entity: sensor.oilfox_on0425748721_filllevelquantity
+    mode: level
+    name: Heizöl
+  - entity: sensor.gaszaehler
+    mode: energy
+    name: Gas
+    unit: m³
+  - entity: sensor.wasserzaehler
+    mode: energy
+    name: Wasser
+    unit: m³
+```
+
+Im Karten-Editor kannst du Entitäten über „+ Entität hinzufügen“ ergänzen. Die Optionen unten gelten pro Eintrag
+(`entity`, `mode`, `name`, `unit`, `decimals`, `min_drop`); `title`, `history_years` und `default_period` gelten für die ganze Karte.
+
 | Option | Standard | Beschreibung |
 |---|---|---|
 | `entity` | – | Sensor (Pflicht) |

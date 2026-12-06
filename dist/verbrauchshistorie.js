@@ -25,6 +25,7 @@ const I18N = {
     no_entity: "Bitte eine Entität konfigurieren.",
     mode_level: "Füllstand (Tank)", mode_power: "Leistung (W)", mode_energy: "Zählerstand (kWh)",
     f_entity: "Entität", f_name: "Name (Chip)", f_title: "Titel", f_mode: "Modus", f_unit: "Einheit",
+    add: "+ Entität hinzufügen", remove: "Entfernen", f_default_period: "Startansicht",
     f_decimals: "Nachkommastellen", f_min_drop: "Mindest-Abnahme (nur Füllstand)",
   },
   en: {
@@ -41,6 +42,7 @@ const I18N = {
     no_entity: "Please configure an entity.",
     mode_level: "Fill level (tank)", mode_power: "Power (W)", mode_energy: "Meter reading (kWh)",
     f_entity: "Entity", f_name: "Name (chip)", f_title: "Title", f_mode: "Mode", f_unit: "Unit",
+    add: "+ Add entity", remove: "Remove", f_default_period: "Start view",
     f_decimals: "Decimals", f_min_drop: "Minimum drop (fill level only)",
   },
 };
@@ -208,12 +210,34 @@ class VerbrauchshistorieCard extends HTMLElement {
   }
 
   setConfig(config) {
-    if (!config || !config.entity) throw new Error("entity fehlt / entity is required");
-    this._config = { mode: "power", decimals: 0, history_years: 3, min_drop: 0, ...config };
+    if (!config || (!config.entity && !config.entities?.length)) throw new Error("entity oder entities fehlt / entity or entities is required");
+    const { entities, entity, name, mode, unit, decimals, min_drop, ...base } = config;
+    const defaults = { mode: "power", decimals: 0, history_years: 3, min_drop: 0 };
+    const list = entities?.length ? entities : [{ entity, name, mode, unit, decimals, min_drop }];
+    this._items = list.map((e) => {
+      const item = typeof e === "string" ? { entity: e } : { ...e };
+      // gemeinsame Optionen der Karte dienen als Vorgabe für jeden Eintrag
+      for (const k of ["mode", "unit", "decimals", "min_drop"]) if (item[k] === undefined && config[k] !== undefined) item[k] = config[k];
+      Object.keys(item).forEach((k) => item[k] === undefined && delete item[k]);
+      return { ...defaults, ...base, ...item };
+    });
+    this._cache = {};
+    this._idx = 0;
+    this._config = this._items[0];
     this._period = config.default_period || this._period;
-    this._events = null;
     this._loadedFor = null;
+    this._state = "idle";
     this._render();
+    if (this._hass) this._load();
+  }
+
+  _select(i) {
+    if (i === this._idx) return;
+    this._idx = i;
+    this._config = this._items[i];
+    const c = this._cache[this._config.entity];
+    if (c) { Object.assign(this, c); this._loadedFor = this._config.entity; this._render(); }
+    else this._load();
   }
 
   getCardSize() { return 8; }
@@ -246,6 +270,7 @@ class VerbrauchshistorieCard extends HTMLElement {
     const now = new Date();
     const start = new Date(now.getFullYear() - (c.history_years - 1), 0, 1);
     const opts = { factor: this._unitFactor(c.mode), minDrop: Number(c.min_drop) || 0 };
+    let res;
     try {
       const stats = await this._hass.callWS({
         type: "recorder/statistics_during_period",
@@ -257,7 +282,7 @@ class VerbrauchshistorieCard extends HTMLElement {
       });
       const rows = stats?.[c.entity] || [];
       let events = rows.length ? statsToEvents(c.mode, rows, opts) : [];
-      this._fallback = false;
+      let fallback = false;
       if (!rows.length) {
         const hist = await this._hass.callWS({
           type: "history/history_during_period",
@@ -267,14 +292,16 @@ class VerbrauchshistorieCard extends HTMLElement {
           minimal_response: true, no_attributes: true, significant_changes_only: false,
         });
         events = statesToEvents(c.mode, hist?.[c.entity] || [], opts);
-        this._fallback = events.length > 0;
+        fallback = events.length > 0;
       }
-      this._events = events;
-      this._state = events.length ? "ready" : "empty";
+      res = { _events: events, _state: events.length ? "ready" : "empty", _fallback: fallback, _error: "" };
     } catch (err) {
       console.error("verbrauchshistorie:", err);
-      this._state = "error"; this._error = err?.message || String(err);
+      res = { _events: null, _state: "error", _fallback: false, _error: err?.message || String(err) };
     }
+    this._cache[c.entity] = res;
+    if (c !== this._config) return; // inzwischen anderer Eintrag gewählt
+    Object.assign(this, res);
     this._render();
   }
 
@@ -308,7 +335,7 @@ class VerbrauchshistorieCard extends HTMLElement {
     const c = this._config;
     if (!c) return;
     const t = this._t;
-    const name = c.name || "";
+    const name = c.name || (this._items.length > 1 ? this._hass?.states?.[c.entity]?.attributes?.friendly_name || c.entity : "");
     let body = "";
 
     if (this._state === "loading" || this._state === "idle") body = `<div class="msg">${t.loading}</div>`;
@@ -368,6 +395,10 @@ class VerbrauchshistorieCard extends HTMLElement {
         .pct ha-icon { --mdc-icon-size:30px; }
         .sub { color:var(--secondary-text-color); margin-top:2px; }
         .good { color:var(--success-color,#43a047); } .bad { color:var(--error-color,#db4437); }
+        .tags { display:flex; flex-wrap:wrap; gap:8px; margin-top:14px; }
+        button.tag { background:transparent; color:var(--primary-text-color); font:inherit; cursor:pointer; }
+        button.tag.on { background:var(--secondary-text-color); color:var(--card-background-color); border-color:var(--secondary-text-color); }
+        .tags + .top { margin-top:6px; }
         .tag { border:1px solid var(--divider-color); border-radius:16px; padding:4px 14px; white-space:nowrap; }
         h3 { margin:20px 0 8px; font-size:1.15em; font-weight:600; }
         h3.big { font-size:1.25em; }
@@ -388,7 +419,8 @@ class VerbrauchshistorieCard extends HTMLElement {
       <ha-card>
         ${c.title ? `<div class="title">${esc(c.title)}</div>` : ""}
         <div class="seg">${["day", "week", "month", "year"].map((p) => `<button data-p="${p}" class="${p === this._period ? "on" : ""}">${t[p]}</button>`).join("")}</div>
-        <div class="top"><div style="flex:1">${this._state === "ready" ? "" : ""}</div>${name ? `<span class="tag">${esc(name)}</span>` : ""}</div>
+        ${this._items.length > 1 ? `<div class="tags">${this._items.map((it, i) => `<button data-i="${i}" class="tag ${i === this._idx ? "on" : ""}">${esc(it.name || this._hass?.states?.[it.entity]?.attributes?.friendly_name || it.entity)}</button>`).join("")}</div>` : ""}
+        <div class="top"><div style="flex:1"></div>${this._items.length === 1 && name ? `<span class="tag">${esc(name)}</span>` : ""}</div>
         ${body}
       </ha-card>`;
 
@@ -398,36 +430,71 @@ class VerbrauchshistorieCard extends HTMLElement {
 
     this.shadowRoot.querySelectorAll(".seg button").forEach((b) =>
       b.addEventListener("click", () => { this._period = b.dataset.p; this._render(); }));
+    this.shadowRoot.querySelectorAll("button.tag").forEach((b) =>
+      b.addEventListener("click", () => this._select(Number(b.dataset.i))));
   }
 }
 
 /* ---------- Editor ---------- */
 
 class VerbrauchshistorieCardEditor extends HTMLElement {
-  setConfig(config) { this._config = config; this._draw(); }
-  set hass(h) { this._hass = h; if (this._form) this._form.hass = h; }
+  setConfig(config) {
+    const c = { ...config };
+    if (!c.entities) { c.entities = c.entity ? [{ entity: c.entity, mode: c.mode, name: c.name, unit: c.unit, decimals: c.decimals, min_drop: c.min_drop }] : []; }
+    for (const k of ["entity", "mode", "name", "unit", "decimals", "min_drop"]) delete c[k];
+    c.entities = c.entities.map((e) => { const o = typeof e === "string" ? { entity: e } : { ...e }; Object.keys(o).forEach((k) => o[k] === undefined && delete o[k]); return o; });
+    this._config = c;
+    this._draw();
+  }
+  set hass(h) { this._hass = h; this._forms?.forEach((f) => (f.hass = h)); }
+  _emit() { this.dispatchEvent(new CustomEvent("config-changed", { detail: { config: this._config }, bubbles: true, composed: true })); }
   _draw() {
     const l = (this._hass?.language || "de").slice(0, 2);
     const t = I18N[l] || I18N.de;
-    if (!this._form) {
-      this._form = document.createElement("ha-form");
-      this._form.addEventListener("value-changed", (e) =>
-        this.dispatchEvent(new CustomEvent("config-changed", { detail: { config: e.detail.value }, bubbles: true, composed: true })));
-      this.appendChild(this._form);
-    }
-    this._form.hass = this._hass;
-    this._form.data = this._config;
-    this._form.computeLabel = (s) => t["f_" + s.name] || s.name;
-    this._form.schema = [
-      { name: "entity", required: true, selector: { entity: { domain: "sensor" } } },
-      { name: "mode", selector: { select: { mode: "dropdown", options: [
-        { value: "level", label: t.mode_level }, { value: "power", label: t.mode_power }, { value: "energy", label: t.mode_energy } ] } } },
-      { name: "name", selector: { text: {} } },
+    this.innerHTML = "";
+    this._forms = [];
+    const mk = (data, schema, cb) => {
+      const f = document.createElement("ha-form");
+      f.hass = this._hass; f.data = data; f.schema = schema;
+      f.computeLabel = (s) => t["f_" + s.name] || s.name;
+      f.addEventListener("value-changed", (e) => { e.stopPropagation(); cb(e.detail.value); });
+      this._forms.push(f); this.appendChild(f); return f;
+    };
+    mk(this._config, [
       { name: "title", selector: { text: {} } },
-      { name: "unit", selector: { text: {} } },
-      { name: "decimals", selector: { number: { min: 0, max: 3, mode: "box" } } },
-      { name: "min_drop", selector: { number: { min: 0, step: 0.1, mode: "box" } } },
-    ];
+      { name: "default_period", selector: { select: { mode: "dropdown", options: ["day", "week", "month", "year"].map((p) => ({ value: p, label: t[p] })) } } },
+    ], (v) => { this._config = { ...this._config, ...v }; this._emit(); });
+    this._config.entities.forEach((ent, i) => {
+      const box = document.createElement("div");
+      box.style.cssText = "border:1px solid var(--divider-color);border-radius:12px;padding:12px;margin-top:12px";
+      this.appendChild(box);
+      const f = document.createElement("ha-form");
+      f.hass = this._hass; f.data = ent;
+      f.computeLabel = (s) => t["f_" + s.name] || s.name;
+      f.schema = [
+        { name: "entity", required: true, selector: { entity: { domain: ["sensor", "input_number", "number"] } } },
+        { name: "mode", selector: { select: { mode: "dropdown", options: [
+          { value: "level", label: t.mode_level }, { value: "power", label: t.mode_power }, { value: "energy", label: t.mode_energy } ] } } },
+        { name: "name", selector: { text: {} } },
+        { name: "unit", selector: { text: {} } },
+        { name: "decimals", selector: { number: { min: 0, max: 3, mode: "box" } } },
+        { name: "min_drop", selector: { number: { min: 0, step: 0.1, mode: "box" } } },
+      ];
+      f.addEventListener("value-changed", (e) => {
+        e.stopPropagation();
+        const ents = [...this._config.entities]; ents[i] = e.detail.value;
+        this._config = { ...this._config, entities: ents }; this._emit();
+      });
+      this._forms.push(f); box.appendChild(f);
+      const rm = document.createElement("button");
+      rm.textContent = t.remove; rm.style.cssText = "margin-top:8px;cursor:pointer";
+      rm.onclick = () => { this._config = { ...this._config, entities: this._config.entities.filter((_, k) => k !== i) }; this._draw(); this._emit(); };
+      box.appendChild(rm);
+    });
+    const add = document.createElement("button");
+    add.textContent = t.add; add.style.cssText = "margin-top:12px;padding:8px 14px;cursor:pointer";
+    add.onclick = () => { this._config = { ...this._config, entities: [...this._config.entities, { entity: "", mode: "power" }] }; this._draw(); };
+    this.appendChild(add);
   }
 }
 
