@@ -7,6 +7,7 @@ entities:
   - entity: sensor.og_power                 # Strom: aktuelle Leistung in W
     mode: power
     name: Strom
+    meter_entity: sensor.stromzaehler_kwh   # optional: zeigt die Kachel „Zählerstand“
   - entity: sensor.heizoel_fuellstand       # Heizöl: Füllstand in L (Template-Sensor mit state_class)
     mode: level
     name: Heizöl

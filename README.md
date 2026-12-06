@@ -60,6 +60,16 @@ entities:
 Im Karten-Editor kannst du Entitäten über „+ Entität hinzufügen“ ergänzen. Die Optionen unten gelten pro Eintrag
 (`entity`, `mode`, `name`, `unit`, `decimals`, `min_drop`); `title`, `history_years` und `default_period` gelten für die ganze Karte.
 
+## Live-Werte (aktueller Bezug, Zählerstand)
+
+Über dem Verlauf zeigt die Karte Kacheln mit den aktuellen Werten, sie aktualisieren sich live:
+
+* `mode: power` → **Aktuell** (die Leistung, z. B. 127 W) und optional **Zählerstand**, wenn du `meter_entity` angibst.
+* `mode: energy` → **Zählerstand** und optional **Aktuell**, wenn du `power_entity` angibst.
+* `mode: level` → **Füllstand**.
+
+Hast du keinen Zähler-Sensor, legst du ihn aus der Leistung an: Einstellungen → Geräte & Dienste → Helfer → *Integral* (Riemann-Summe) mit dem Leistungs-Sensor als Quelle, Einheit *kWh*. Er zählt ab dem Anlegen mit, ein echter Zählerstand vom Stromzähler ist das nicht.
+
 ## Preise & Kosten
 
 Der Button **Preis anlegen** (danach „Preise (n)“) öffnet ein Popup mit den angelegten Preisen und einem Formular zum Hinzufügen. Mit ✎ lässt sich ein Eintrag bearbeiten, mit ✕ löschen. Sobald Preise existieren, steht unter jedem Verbrauchswert der Betrag in €.
@@ -77,6 +87,8 @@ Der Button **Preis anlegen** (danach „Preise (n)“) öffnet ein Popup mit den
 | `title` | – | Titel über der Karte |
 | `unit` | L / kWh | Anzeigeeinheit |
 | `decimals` | 0 | Nachkommastellen |
+| `meter_entity` | – | Zähler-Sensor (kWh), wird als Kachel „Zählerstand“ angezeigt (bei `mode: power`) |
+| `power_entity` | – | Leistungs-Sensor (W), wird als Kachel „Aktuell“ angezeigt (bei `mode: energy`) |
 | `min_drop` | 0 | nur `level`: Abnahmen kleiner als dieser Wert zählen nicht (Rauschen) |
 | `history_years` | 3 | Wie viele Jahre Statistik geladen werden |
 | `default_period` | `month` | `day`, `week`, `month`, `year` |

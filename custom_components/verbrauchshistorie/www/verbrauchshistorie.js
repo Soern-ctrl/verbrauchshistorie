@@ -8,7 +8,7 @@
  *   energy – Zählerstand (kWh/Wh, total_increasing): Verbrauch = Differenz
  */
 
-const VERSION = "0.1.0";
+const VERSION = "0.1.1";
 const PRICE_KEY = "verbrauchshistorie_prices";
 
 const I18N = {
@@ -28,6 +28,8 @@ const I18N = {
     f_entity: "Entität", f_name: "Name (Chip)", f_title: "Titel", f_mode: "Modus", f_unit: "Einheit",
     add: "+ Entität hinzufügen", remove: "Entfernen", f_default_period: "Startansicht",
     user_only: "Die Integration „Verbrauchshistorie“ ist nicht eingerichtet – Preise werden nur für diesen Benutzer gespeichert.",
+    live_now: "Aktuell", live_meter: "Zählerstand", live_level: "Füllstand", save_failed: "Speichern fehlgeschlagen",
+    f_power_entity: "Leistung (aktuell, optional)", f_meter_entity: "Zählerstand-Sensor (optional)",
     edit: "Bearbeiten", dlg_save: "Speichern", cancel: "Abbrechen", edit_price: "Preis bearbeiten",
     set_price: "Preis anlegen", prices: "Preise", valid_from: "Gültig ab", valid_to: "Gültig bis (optional)",
     price_in: "Preis in ct pro", amount: "Menge (optional)", dlg_add: "Hinzufügen", del: "Löschen", open_end: "offen",
@@ -52,6 +54,8 @@ const I18N = {
     f_entity: "Entity", f_name: "Name (chip)", f_title: "Title", f_mode: "Mode", f_unit: "Unit",
     add: "+ Add entity", remove: "Remove", f_default_period: "Start view",
     user_only: "The \"Verbrauchshistorie\" integration is not set up – prices are stored for this user only.",
+    live_now: "Now", live_meter: "Meter reading", live_level: "Level", save_failed: "Saving failed",
+    f_power_entity: "Power (current, optional)", f_meter_entity: "Meter reading sensor (optional)",
     edit: "Edit", dlg_save: "Save", cancel: "Cancel", edit_price: "Edit price",
     set_price: "Add price", prices: "Prices", valid_from: "Valid from", valid_to: "Valid until (optional)",
     price_in: "Price in ct per", amount: "Amount (optional)", dlg_add: "Add", del: "Delete", open_end: "open",
@@ -338,7 +342,7 @@ class VerbrauchshistorieCard extends HTMLElement {
       } else {
         await this._hass.callWS({ type: "frontend/set_user_data", key: PRICE_KEY, value: this._prices });
       }
-    } catch (e) { console.error("verbrauchshistorie: Preise konnten nicht gespeichert werden", e); }
+    } catch (e) { console.error("verbrauchshistorie: Preise konnten nicht gespeichert werden", e); throw e; }
   }
 
   _entries() { return (this._prices && this._prices[this._config.entity]) || []; }
@@ -426,7 +430,8 @@ class VerbrauchshistorieCard extends HTMLElement {
     root.querySelector("[data-close]").onclick = () => this._closeDialog();
     root.querySelectorAll("[data-del]").forEach((b) => (b.onclick = async () => {
       this._prices[this._dlgEntity] = this._entries().filter((e) => e.id !== b.dataset.del);
-      await this._savePrices(this._dlgEntity); this._drawDialog(); this._render();
+      try { await this._savePrices(this._dlgEntity); } catch (e) { /* Fehler steht in der Konsole */ }
+      this._drawDialog(); this._render();
     }));
     root.querySelectorAll("[data-edit]").forEach((b) => (b.onclick = () => {
       const e = this._entries().find((x) => x.id === b.dataset.edit);
@@ -438,14 +443,19 @@ class VerbrauchshistorieCard extends HTMLElement {
       this._drawDialog({ from, amount, price: root.getElementById("f_price").value });
     }));
     root.querySelector("[data-add]").onclick = async () => {
-      const from = root.getElementById("f_from").value;
-      const price = parseFloat(String(root.getElementById("f_price").value).replace(",", "."));
-      if (!from || !Number.isFinite(price) || price < 0) { root.getElementById("err").textContent = t.bad_input; return; }
-      const entry = { id: prefill.id || String(Date.now()), from, price };
-      if (level) { const a = parseFloat(root.getElementById("f_amount").value); if (a > 0) entry.amount = a; }
-      else { const to = root.getElementById("f_to").value; if (to) entry.to = to; }
-      this._prices[this._dlgEntity] = prefill.id ? this._entries().map((x) => (x.id === prefill.id ? entry : x)) : [...this._entries(), entry];
-      await this._savePrices(this._dlgEntity); this._drawDialog(); this._render();
+      try {
+        const from = root.getElementById("f_from").value;
+        const price = parseFloat(String(root.getElementById("f_price").value).replace(",", "."));
+        if (!from || !Number.isFinite(price) || price < 0) { root.getElementById("err").textContent = t.bad_input; return; }
+        const entry = { id: prefill.id || String(Date.now()), from, price };
+        if (level) { const a = parseFloat(root.getElementById("f_amount").value); if (a > 0) entry.amount = a; }
+        else { const to = root.getElementById("f_to").value; if (to) entry.to = to; }
+        this._prices[this._dlgEntity] = prefill.id ? this._entries().map((x) => (x.id === prefill.id ? entry : x)) : [...this._entries(), entry];
+        await this._savePrices(this._dlgEntity); this._drawDialog(); this._render();
+      } catch (e) {
+        console.error("verbrauchshistorie:", e);
+        const el = root.getElementById("err"); if (el) el.textContent = `${t.save_failed}: ${e?.message || e}`;
+      }
     };
   }
 
@@ -463,6 +473,7 @@ class VerbrauchshistorieCard extends HTMLElement {
   set hass(hass) {
     const first = !this._hass;
     this._hass = hass;
+    this._updateLive(); // nur Kacheln aktualisieren, kein komplettes Neuzeichnen
     if (first) this._loadPrices();
     if (this._config && (first || this._loadedFor !== this._config.entity)) this._load();
     if (!this._timer) this._timer = setInterval(() => this._load(true), 10 * 60 * 1000);
@@ -544,6 +555,39 @@ class VerbrauchshistorieCard extends HTMLElement {
     if (this._period === "day") return new Date(key).toLocaleDateString(this._lang, { weekday: "short", day: "numeric", month: "numeric" });
     if (this._period === "month") return new Date(key).toLocaleDateString(this._lang, { month: "short" }).replace(".", "");
     return `${t.kw} ${isoWeek(key)}`;
+  }
+
+  /** Live-Kacheln: aktueller Bezug / Zählerstand / Füllstand */
+  _liveTiles() {
+    const c = this._config, t = this._t, out = [];
+    if (c.mode === "power") {
+      out.push({ label: t.live_now, entity: c.entity });
+      if (c.meter_entity) out.push({ label: t.live_meter, entity: c.meter_entity });
+    } else if (c.mode === "energy") {
+      if (c.power_entity) out.push({ label: t.live_now, entity: c.power_entity });
+      out.push({ label: t.live_meter, entity: c.entity });
+    } else {
+      out.push({ label: t.live_level, entity: c.entity });
+    }
+    return out;
+  }
+
+  _fmtState(id) {
+    const h = this._hass, st = h?.states?.[id];
+    if (!st) return "–";
+    try { if (typeof h.formatEntityState === "function") return h.formatEntityState(st); } catch (e) { /* Fallback unten */ }
+    const n = parseFloat(st.state), u = st.attributes?.unit_of_measurement || "";
+    return Number.isFinite(n) ? `${n.toLocaleString(this._lang, { maximumFractionDigits: 2 })} ${u}`.trim() : st.state;
+  }
+
+  _updateLive() {
+    const root = this.shadowRoot;
+    if (!root || !this._config) return;
+    const tiles = this._liveTiles();
+    root.querySelectorAll("[data-live]").forEach((el) => {
+      const tile = tiles[Number(el.dataset.live)];
+      if (tile) { const v = this._fmtState(tile.entity); if (el.textContent !== v) el.textContent = v; }
+    });
   }
 
   _costHtml(c) { return c != null && c > 0 ? `<small>${this._money(c)}</small>` : ""; }
@@ -639,6 +683,10 @@ class VerbrauchshistorieCard extends HTMLElement {
         .chip.bad { background:color-mix(in srgb, var(--error-color,#db4437) 25%, transparent); }
         .val small { display:block; font-weight:400; font-size:.8em; color:var(--secondary-text-color); }
         .ver { margin-top:14px; text-align:center; font-size:.75em; color:var(--secondary-text-color); opacity:.6; }
+        .live { display:flex; gap:10px; margin-top:14px; }
+        .tile { flex:1; min-width:0; border:1px solid var(--divider-color); border-radius:14px; padding:10px 12px; }
+        .tl { font-size:.8em; color:var(--secondary-text-color); }
+        .tv { font-size:1.3em; font-weight:600; margin-top:2px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
         .actions { display:flex; justify-content:flex-end; margin-top:10px; }
         .pbtn { display:inline-flex; align-items:center; gap:4px; border:1px solid var(--divider-color); background:transparent; color:var(--primary-text-color); font:inherit; font-size:.9em; border-radius:16px; padding:4px 12px; cursor:pointer; }
         .val { min-width:64px; text-align:right; font-weight:500; white-space:nowrap; }
@@ -649,6 +697,7 @@ class VerbrauchshistorieCard extends HTMLElement {
         <div class="seg">${["day", "week", "month", "year"].map((p) => `<button data-p="${p}" class="${p === this._period ? "on" : ""}">${t[p]}</button>`).join("")}</div>
         <div class="actions"><button class="pbtn" data-prices><ha-icon icon="mdi:currency-eur" style="--mdc-icon-size:18px"></ha-icon>${this._entries().length ? `${t.prices} (${this._entries().length})` : t.set_price}</button></div>
         ${this._items.length > 1 ? `<div class="tags">${this._items.map((it, i) => `<button data-i="${i}" class="tag ${i === this._idx ? "on" : ""}">${esc(it.name || this._hass?.states?.[it.entity]?.attributes?.friendly_name || it.entity)}</button>`).join("")}</div>` : ""}
+        <div class="live">${this._liveTiles().map((x, i) => `<div class="tile"><div class="tl">${esc(x.label)}</div><div class="tv" data-live="${i}"></div></div>`).join("")}</div>
         <div class="top"><div style="flex:1"></div>${this._items.length === 1 && name ? `<span class="tag">${esc(name)}</span>` : ""}</div>
         ${body}
       </ha-card>`;
@@ -659,6 +708,7 @@ class VerbrauchshistorieCard extends HTMLElement {
 
     this.shadowRoot.querySelectorAll(".seg button").forEach((b) =>
       b.addEventListener("click", () => { this._period = b.dataset.p; this._render(); }));
+    this._updateLive();
     this.shadowRoot.querySelector("[data-prices]").addEventListener("click", () => this._openDialog());
     this.shadowRoot.querySelectorAll("button.tag").forEach((b) =>
       b.addEventListener("click", () => this._select(Number(b.dataset.i))));
@@ -706,6 +756,8 @@ class VerbrauchshistorieCardEditor extends HTMLElement {
         { name: "mode", selector: { select: { mode: "dropdown", options: [
           { value: "level", label: t.mode_level }, { value: "power", label: t.mode_power }, { value: "energy", label: t.mode_energy } ] } } },
         { name: "name", selector: { text: {} } },
+        { name: "power_entity", selector: { entity: { domain: "sensor" } } },
+        { name: "meter_entity", selector: { entity: { domain: "sensor" } } },
         { name: "unit", selector: { text: {} } },
         { name: "decimals", selector: { number: { min: 0, max: 3, mode: "box" } } },
         { name: "min_drop", selector: { number: { min: 0, step: 0.1, mode: "box" } } },
