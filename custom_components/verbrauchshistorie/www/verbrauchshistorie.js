@@ -8,7 +8,7 @@
  *   energy – Zählerstand (kWh/Wh, total_increasing): Verbrauch = Differenz
  */
 
-const VERSION = "0.1.1";
+const VERSION = "0.1.2";
 const PRICE_KEY = "verbrauchshistorie_prices";
 
 const I18N = {
@@ -367,6 +367,11 @@ class VerbrauchshistorieCard extends HTMLElement {
     this._closeDialog();
     const host = document.createElement("div");
     host.attachShadow({ mode: "open" });
+    // Karten in Pop-ups (z. B. Bubble Card, browser_mod) schließen sich bei Klicks „außerhalb“.
+    // Das Preis-Popup hängt am <body>, daher Ereignisse hier stoppen, damit das umgebende Pop-up offen bleibt.
+    for (const ev of ["click", "mousedown", "mouseup", "pointerdown", "pointerup", "touchstart", "touchend", "focusin", "focusout"]) {
+      host.addEventListener(ev, (e) => e.stopPropagation());
+    }
     document.body.appendChild(host);
     this._dlg = host;
     this._dlgEntity = this._config.entity;
@@ -479,7 +484,7 @@ class VerbrauchshistorieCard extends HTMLElement {
     if (!this._timer) this._timer = setInterval(() => this._load(true), 10 * 60 * 1000);
   }
 
-  disconnectedCallback() { clearInterval(this._timer); this._timer = null; this._closeDialog(); }
+  disconnectedCallback() { clearInterval(this._timer); this._timer = null; } // Popup bleibt offen, auch wenn ein Pop-up die Karte kurz entfernt
   connectedCallback() { if (this._config && !this._timer && this._hass) this._timer = setInterval(() => this._load(true), 10 * 60 * 1000); }
 
   get _t() { const l = (this._hass?.language || "de").slice(0, 2); return I18N[l] || I18N.de; }
