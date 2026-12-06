@@ -1,1 +1,99 @@
-# verbrauchshistorie
+# Verbrauchshistorie
+
+Dashboard-Karte mit Begleit-Integration für Home Assistant (HACS, Kategorie **Integration**): Verbrauch pro **Woche / Monat / Jahr** mit **Trend zum Vorjahr** – für Heizöl, Strom und alles Ähnliche.
+
+* **Heizöl** (nur Füllstand): Verbrauch = Abnahme des Füllstands, Nachfüllen wird ignoriert.
+* **Strom** (nur aktuelle Leistung in W): Verbrauch = Leistung über die Zeit integriert (kWh).
+* **Strom-Zähler** (kWh, `total_increasing`): Verbrauch = Differenz.
+
+## Installation
+
+1. HACS → ⋮ → *Benutzerdefinierte Repositories* → dieses Repo, Kategorie **Integration**.
+2. Installieren, Home Assistant neu starten.
+3. Einstellungen → Geräte & Dienste → *Integration hinzufügen* → **Verbrauchshistorie** (ein Klick, keine Einstellungen).
+4. Browser-Cache neu laden. Die Karte wird von der Integration automatisch geladen – eine Dashboard-Ressource ist **nicht** nötig.
+5. Dashboard bearbeiten → Karte hinzufügen → **Verbrauchshistorie** → Entität wählen.
+
+> Bereits als „Dashboard“-Repository installiert? Dort entfernen und die Ressource löschen, sonst wird die Karte doppelt geladen.
+
+## YAML
+
+```yaml
+type: custom:verbrauchshistorie-card
+entity: sensor.oilfox_on0425748721_filllevelquantity
+mode: level          # level | power | energy
+name: Heizöl         # Chip oben rechts
+```
+
+```yaml
+type: custom:verbrauchshistorie-card
+entity: sensor.og_power
+mode: power
+name: Strom
+decimals: 0
+```
+
+## Mehrere Entitäten in einer Karte (Umschalter)
+
+Mit `entities` erscheint oben eine Chip-Leiste zum Umschalten, jede Entität hat ihren eigenen Modus und ihre Einheit:
+
+```yaml
+type: custom:verbrauchshistorie-card
+default_period: month
+entities:
+  - entity: sensor.og_power
+    mode: power
+    name: Strom
+  - entity: sensor.oilfox_on0425748721_filllevelquantity
+    mode: level
+    name: Heizöl
+  - entity: sensor.gaszaehler
+    mode: energy
+    name: Gas
+    unit: m³
+  - entity: sensor.wasserzaehler
+    mode: energy
+    name: Wasser
+    unit: m³
+```
+
+Im Karten-Editor kannst du Entitäten über „+ Entität hinzufügen“ ergänzen. Die Optionen unten gelten pro Eintrag
+(`entity`, `mode`, `name`, `unit`, `decimals`, `min_drop`); `title`, `history_years` und `default_period` gelten für die ganze Karte.
+
+## Preise & Kosten
+
+Der Button **Preis anlegen** (danach „Preise (n)“) öffnet ein Popup mit den angelegten Preisen und einem Formular zum Hinzufügen. Sobald Preise existieren, steht unter jedem Verbrauchswert der Betrag in €.
+
+* **Strom / Gas / Wasser** (`power`, `energy`): Preis in ct pro Einheit mit Gültigkeitszeitraum, z. B. `30 ct/kWh` von 1.1.2020 bis 31.12.2026 und `32 ct/kWh` ab 1.1.2027 (ohne „Gültig bis“ gilt der Preis bis zum nächsten Eintrag).
+* **Heizöl** (`level`): Preis pro **Tankung**. Der Preis wird mit dem Restbestand im Tank zum gewichteten Durchschnitt gemischt (Beispiel: 500 L Rest zu 1,00 € + 500 L neu zu 1,20 € → 1,10 €/L). Die Menge kann leer bleiben – sie wird aus dem Anstieg des Füllstands erkannt, erkannte Befüllungen werden im Popup zum Übernehmen angeboten. Teilbefüllungen sind damit kein Problem.
+* Zeiträume ohne hinterlegten Preis zeigen keine Kosten (bei Heizöl gilt vor der ersten Tankung deren Preis als Schätzung).
+* Die Preise werden von der Integration **zentral je Entität** gespeichert (`.storage/verbrauchshistorie.prices`) und gelten für alle Benutzer und Geräte. Früher lokal (pro Benutzer) gespeicherte Preise werden beim ersten Öffnen automatisch übernommen. Ohne eingerichtete Integration fällt die Karte auf Benutzerdaten zurück (nur pro Benutzer, mit Hinweis im Popup). Die Währung lässt sich mit `currency: EUR` ändern.
+
+| Option | Standard | Beschreibung |
+|---|---|---|
+| `entity` | – | Sensor (Pflicht) |
+| `mode` | `power` | `level`, `power`, `energy` |
+| `name` | – | Beschriftung des Chips |
+| `title` | – | Titel über der Karte |
+| `unit` | L / kWh | Anzeigeeinheit |
+| `decimals` | 0 | Nachkommastellen |
+| `min_drop` | 0 | nur `level`: Abnahmen kleiner als dieser Wert zählen nicht (Rauschen) |
+| `history_years` | 3 | Wie viele Jahre Statistik geladen werden |
+| `default_period` | `month` | `day`, `week`, `month`, `year` |
+
+## Datenquelle / wichtig
+
+Die Karte liest die **Langzeitstatistiken** des Recorders. Dafür braucht die Entität eine `state_class`
+(`measurement` für Füllstand/Leistung, `total_increasing` für Zähler). Fehlt sie, zeigt die Karte nur die
+letzten Tage aus dem Recorder-Verlauf (mit Hinweis). Lösung per Template-Sensor:
+
+```yaml
+template:
+  - sensor:
+      - name: Heizöl Füllstand
+        unit_of_measurement: L
+        state_class: measurement
+        state: "{{ states('sensor.oilfox_on0425748721_filllevelquantity') }}"
+```
+
+Statistiken entstehen erst ab dem Zeitpunkt, ab dem die `state_class` gesetzt ist – ein Vorjahrestrend erscheint also erst nach einem Jahr.
