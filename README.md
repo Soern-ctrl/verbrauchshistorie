@@ -76,7 +76,7 @@ Der Button **Preis anlegen** (danach „Preise (n)“) öffnet ein Popup mit den
 
 * **Strom / Gas / Wasser** (`power`, `energy`): Preis in ct pro Einheit mit Gültigkeitszeitraum, z. B. `30 ct/kWh` von 1.1.2020 bis 31.12.2026 und `32 ct/kWh` ab 1.1.2027 (ohne „Gültig bis“ gilt der Preis bis zum nächsten Eintrag).
 * **Heizöl** (`level`): Preis pro **Tankung**. Der Preis wird mit dem Restbestand im Tank zum gewichteten Durchschnitt gemischt (Beispiel: 500 L Rest zu 1,00 € + 500 L neu zu 1,20 € → 1,10 €/L). Die Menge kann leer bleiben – sie wird aus dem Anstieg des Füllstands erkannt, erkannte Befüllungen werden im Popup zum Übernehmen angeboten. Teilbefüllungen sind damit kein Problem.
-* Zeiträume ohne hinterlegten Preis zeigen keine Kosten (bei Heizöl gilt vor der ersten Tankung deren Preis als Schätzung).
+* Vor dem ersten Eintrag gilt dessen Preis (Strom: auch rückwirkend, Heizöl: vor der ersten Tankung als Schätzung). Lücken zwischen zwei Zeiträumen bleiben ohne Preis und damit ohne Kosten.
 * Die Preise werden von der Integration **zentral je Entität** gespeichert (`.storage/verbrauchshistorie.prices`) und gelten für alle Benutzer und Geräte. Früher lokal (pro Benutzer) gespeicherte Preise werden beim ersten Öffnen automatisch übernommen. Ohne eingerichtete Integration fällt die Karte auf Benutzerdaten zurück (nur pro Benutzer, mit Hinweis im Popup). Die Währung lässt sich mit `currency: EUR` ändern.
 
 | Option | Standard | Beschreibung |

@@ -8,7 +8,7 @@
  *   energy – Zählerstand (kWh/Wh, total_increasing): Verbrauch = Differenz
  */
 
-const VERSION = "0.1.2";
+const VERSION = "0.1.3";
 const PRICE_KEY = "verbrauchshistorie_prices";
 
 const I18N = {
@@ -35,7 +35,7 @@ const I18N = {
     price_in: "Preis in ct pro", amount: "Menge (optional)", dlg_add: "Hinzufügen", del: "Löschen", open_end: "offen",
     detected: "Erkannte Befüllungen – antippen zum Übernehmen", none_yet: "Noch keine Preise angelegt.", close: "Schließen",
     refill: "Tankung", hint_level: "Bei jeder Tankung wird der Preis mit dem Restbestand im Tank gemischt (gewichteter Durchschnitt). Menge leer lassen, dann wird sie aus dem Füllstandsanstieg erkannt.",
-    hint_range: "Jeder Preis gilt in seinem Zeitraum. Ohne „Gültig bis“ gilt er bis zum nächsten Eintrag.", bad_input: "Bitte Datum und Preis eingeben.", cost: "Kosten",
+    hint_range: "Jeder Preis gilt in seinem Zeitraum. Ohne „Gültig bis“ gilt er bis zum nächsten Eintrag. Vor dem ersten Eintrag gilt dessen Preis.", bad_input: "Bitte Datum und Preis eingeben.", cost: "Kosten",
     f_decimals: "Nachkommastellen", f_min_drop: "Mindest-Abnahme (nur Füllstand)",
   },
   en: {
@@ -61,7 +61,7 @@ const I18N = {
     price_in: "Price in ct per", amount: "Amount (optional)", dlg_add: "Add", del: "Delete", open_end: "open",
     detected: "Detected refills – tap to use", none_yet: "No prices yet.", close: "Close",
     refill: "Refill", hint_level: "Each refill's price is blended with the remaining tank content (weighted average). Leave the amount empty to detect it from the level rise.",
-    hint_range: "Each price applies to its period. Without 'valid until' it applies until the next entry.", bad_input: "Please enter date and price.", cost: "Cost",
+    hint_range: "Each price applies to its period. Without 'valid until' it applies until the next entry. Before the first entry, its price applies.", bad_input: "Please enter date and price.", cost: "Cost",
     f_decimals: "Decimals", f_min_drop: "Minimum drop (fill level only)",
   },
 };
@@ -188,6 +188,7 @@ function costEventsRange(events, entries) {
   return events.map((ev) => {
     let p = null;
     for (const e of es) if (e.f <= ev.t && ev.t < e.t) p = e.p;
+    if (p == null && es.length && ev.t < es[0].f) p = es[0].p; // vor dem ersten Eintrag gilt dessen Preis
     return { t: ev.t, v: p == null ? 0 : ev.v * p };
   });
 }
