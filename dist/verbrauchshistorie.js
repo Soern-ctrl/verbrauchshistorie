@@ -8,7 +8,8 @@
  *   energy – Zählerstand (kWh/Wh, total_increasing): Verbrauch = Differenz
  */
 
-const VERSION = "0.1.0";
+const VERSION = "0.2.0";
+const PRICE_KEY = "verbrauchshistorie_prices";
 
 const I18N = {
   de: {
@@ -26,6 +27,11 @@ const I18N = {
     mode_level: "Füllstand (Tank)", mode_power: "Leistung (W)", mode_energy: "Zählerstand (kWh)",
     f_entity: "Entität", f_name: "Name (Chip)", f_title: "Titel", f_mode: "Modus", f_unit: "Einheit",
     add: "+ Entität hinzufügen", remove: "Entfernen", f_default_period: "Startansicht",
+    set_price: "Preis anlegen", prices: "Preise", valid_from: "Gültig ab", valid_to: "Gültig bis (optional)",
+    price_in: "Preis in ct pro", amount: "Menge (optional)", dlg_add: "Hinzufügen", del: "Löschen", open_end: "offen",
+    detected: "Erkannte Befüllungen – antippen zum Übernehmen", none_yet: "Noch keine Preise angelegt.", close: "Schließen",
+    refill: "Tankung", hint_level: "Bei jeder Tankung wird der Preis mit dem Restbestand im Tank gemischt (gewichteter Durchschnitt). Menge leer lassen, dann wird sie aus dem Füllstandsanstieg erkannt.",
+    hint_range: "Jeder Preis gilt in seinem Zeitraum. Ohne „Gültig bis“ gilt er bis zum nächsten Eintrag.", bad_input: "Bitte Datum und Preis eingeben.", cost: "Kosten",
     f_decimals: "Nachkommastellen", f_min_drop: "Mindest-Abnahme (nur Füllstand)",
   },
   en: {
@@ -43,6 +49,11 @@ const I18N = {
     mode_level: "Fill level (tank)", mode_power: "Power (W)", mode_energy: "Meter reading (kWh)",
     f_entity: "Entity", f_name: "Name (chip)", f_title: "Title", f_mode: "Mode", f_unit: "Unit",
     add: "+ Add entity", remove: "Remove", f_default_period: "Start view",
+    set_price: "Add price", prices: "Prices", valid_from: "Valid from", valid_to: "Valid until (optional)",
+    price_in: "Price in ct per", amount: "Amount (optional)", dlg_add: "Add", del: "Delete", open_end: "open",
+    detected: "Detected refills – tap to use", none_yet: "No prices yet.", close: "Close",
+    refill: "Refill", hint_level: "Each refill's price is blended with the remaining tank content (weighted average). Leave the amount empty to detect it from the level rise.",
+    hint_range: "Each price applies to its period. Without 'valid until' it applies until the next entry.", bad_input: "Please enter date and price.", cost: "Cost",
     f_decimals: "Decimals", f_min_drop: "Minimum drop (fill level only)",
   },
 };
@@ -131,6 +142,67 @@ function statesToEvents(mode, states, opts) {
   return out;
 }
 
+/** Füllstandspunkte [{t, x}] (für Befüllungs-Erkennung und Mischpreis). */
+function levelsFromStats(rows) {
+  return rows.filter((r) => r.mean != null).map((r) => ({ t: toMs(r.start), x: r.mean })).sort((a, b) => a.t - b.t);
+}
+function levelsFromStates(states) {
+  return states
+    .map((s) => ({ t: s.lu !== undefined ? s.lu * 1000 : toMs(s.last_updated || s.last_changed || s.lc * 1000), x: parseFloat(s.s !== undefined ? s.s : s.state) }))
+    .filter((p) => Number.isFinite(p.x) && Number.isFinite(p.t)).sort((a, b) => a.t - b.t);
+}
+
+/** Erkennt Befüllungen: zusammenhängende Anstiege >= 5 % des Maximalstands. [{t, amount}] neueste zuerst */
+function detectRefills(levels) {
+  if (levels.length < 2) return [];
+  const thr = Math.max(...levels.map((l) => l.x)) * 0.05;
+  const out = [];
+  let start = null;
+  for (let i = 1; i < levels.length; i++) {
+    const up = levels[i].x > levels[i - 1].x;
+    if (up && start == null) start = i - 1;
+    if ((!up || i === levels.length - 1) && start != null) {
+      const end = up ? i : i - 1;
+      const amount = levels[end].x - levels[start].x;
+      if (amount >= thr) out.push({ t: levels[start].t, amount: Math.round(amount) });
+      start = null;
+    }
+  }
+  return out.reverse();
+}
+
+const dayMs = (str) => { const [y, m, d] = str.split("-").map(Number); return new Date(y, m - 1, d).getTime(); };
+const ymd = (ms) => { const d = new Date(ms); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+
+/** Kosten-Ereignisse bei Preisen mit Gültigkeitszeitraum (Strom, Gas, Wasser). Preise in ct. */
+function costEventsRange(events, entries) {
+  const es = entries.map((e) => ({ f: dayMs(e.from), t: e.to ? dayMs(e.to) + 86400000 : Infinity, p: e.price / 100 })).sort((a, b) => a.f - b.f);
+  return events.map((ev) => {
+    let p = null;
+    for (const e of es) if (e.f <= ev.t && ev.t < e.t) p = e.p;
+    return { t: ev.t, v: p == null ? 0 : ev.v * p };
+  });
+}
+
+/** Kosten-Ereignisse für Tankfüllstände: gewichteter Durchschnittspreis aus Restbestand + Tankung. */
+function costEventsLevel(events, levels, entries) {
+  if (!entries.length) return [];
+  const es = entries.map((e) => ({ f: dayMs(e.from), p: e.price / 100, a: e.amount })).sort((a, b) => a.f - b.f);
+  const levelAt = (t) => { let x = null; for (const l of levels) { if (l.t <= t) x = l.x; else break; } return x == null ? (levels[0]?.x ?? 0) : x; };
+  const maxAfter = (t) => { let m = -Infinity; for (const l of levels) if (l.t >= t && l.t < t + 3 * 86400000) m = Math.max(m, l.x); return m; };
+  let avg = es[0].p, i = 0;
+  const apply = (e) => {
+    const L0 = levelAt(e.f);
+    let a = e.a > 0 ? e.a : Math.max(0, maxAfter(e.f) - L0);
+    avg = a <= 0 || L0 <= 0 ? e.p : (L0 * avg + a * e.p) / (L0 + a);
+  };
+  const sorted = [...events].sort((a, b) => a.t - b.t);
+  return sorted.map((ev) => {
+    while (i < es.length && es[i].f <= ev.t) apply(es[i++]);
+    return { t: ev.t, v: ev.v * avg };
+  });
+}
+
 /** Ereignisse -> Map(bucketStart -> Summe) */
 function aggregate(events, period) {
   const m = new Map();
@@ -148,8 +220,9 @@ function sumRange(events, from, to) {
 }
 
 /** Baut das Anzeigemodell für eine Periode. */
-function buildModel(events, period, now = Date.now()) {
+function buildModel(events, period, now = Date.now(), costEvents = null) {
   const agg = aggregate(events, period);
+  const costAgg = costEvents && costEvents.length ? aggregate(costEvents, period) : null;
   const curKey = bucketStart(now, period);
   const cur = agg.get(curKey) || 0;
   const trendOf = (key) => {
@@ -165,7 +238,7 @@ function buildModel(events, period, now = Date.now()) {
   if (period === "week") keys = keys.slice(0, 12);
   if (period === "day") keys = keys.slice(0, 31);
 
-  const rows = keys.map((k) => ({ key: k, value: agg.get(k), trend: trendOf(k) }));
+  const rows = keys.map((k) => ({ key: k, value: agg.get(k), trend: trendOf(k), cost: costAgg ? costAgg.get(k) || 0 : null }));
 
   // Kopfzeile: Vergleich zum Vorjahreszeitraum
   let from, to, labelKey, labelAt;
@@ -185,7 +258,7 @@ function buildModel(events, period, now = Date.now()) {
   const b = sumRange(events, shift(from), shift(to));
   const headPct = b > 0 ? Math.round(((a - b) / b) * 100) : null;
 
-  return { cur, curKey, rows, headPct, labelKey, labelAt, max: Math.max(cur, ...rows.map((r) => r.value), 0) };
+  return { cur, curCost: costAgg ? costAgg.get(curKey) || 0 : null, curKey, rows, headPct, labelKey, labelAt, max: Math.max(cur, ...rows.map((r) => r.value), 0) };
 }
 
 /* ---------- Karte ---------- */
@@ -201,6 +274,7 @@ class VerbrauchshistorieCard extends HTMLElement {
     this._state = "idle"; // idle | loading | ready | empty | error
     this._fallback = false;
     this._loadedFor = null;
+    this._prices = {};
   }
 
   static getConfigElement() { return document.createElement("verbrauchshistorie-card-editor"); }
@@ -231,6 +305,115 @@ class VerbrauchshistorieCard extends HTMLElement {
     if (this._hass) this._load();
   }
 
+  async _loadPrices() {
+    try {
+      const r = await this._hass.callWS({ type: "frontend/get_user_data", key: PRICE_KEY });
+      this._prices = r?.value || {};
+    } catch (e) { this._prices = {}; }
+    this._pricesLoaded = true;
+    this._render();
+  }
+
+  async _savePrices() {
+    try { await this._hass.callWS({ type: "frontend/set_user_data", key: PRICE_KEY, value: this._prices }); }
+    catch (e) { console.error("verbrauchshistorie: Preise konnten nicht gespeichert werden", e); }
+  }
+
+  _entries() { return (this._prices && this._prices[this._config.entity]) || []; }
+
+  _costEvents() {
+    const en = this._entries();
+    if (!en.length || !this._events) return null;
+    const m = this._costMemo;
+    if (m && m.ev === this._events && m.en === en) return m.out;
+    const out = this._config.mode === "level" ? costEventsLevel(this._events, this._levels || [], en) : costEventsRange(this._events, en);
+    this._costMemo = { ev: this._events, en, out };
+    return out;
+  }
+
+  _money(v) {
+    return v.toLocaleString(this._lang, { style: "currency", currency: this._config.currency || "EUR" });
+  }
+
+  _openDialog() {
+    this._closeDialog();
+    const host = document.createElement("div");
+    host.attachShadow({ mode: "open" });
+    document.body.appendChild(host);
+    this._dlg = host;
+    this._dlgEntity = this._config.entity;
+    this._drawDialog();
+  }
+  _closeDialog() { this._dlg?.remove(); this._dlg = null; }
+
+  _drawDialog(prefill = {}) {
+    if (!this._dlg) return;
+    const t = this._t, c = this._config, level = c.mode === "level";
+    const list = [...this._entries()].sort((a, b) => b.from.localeCompare(a.from));
+    const dfmt = (s) => dayMs(s) ? new Date(dayMs(s)).toLocaleDateString(this._lang) : s;
+    const unit = esc(this._unit);
+    const refills = level ? detectRefills(this._levels || []).slice(0, 6) : [];
+    const last = list[0];
+    const rows = list.length ? list.map((e, i) => `<div class="it">
+        <div><b>${level ? `${t.refill} ${dfmt(e.from)}` : `${dfmt(e.from)} – ${e.to ? dfmt(e.to) : t.open_end}`}</b>
+        <div class="s">${level && e.amount ? `${this._fmt(Number(e.amount))} ${unit} · ` : ""}${e.price.toLocaleString(this._lang, { maximumFractionDigits: 3 })} ct / ${unit}</div></div>
+        <button class="x" data-del="${esc(e.id)}" title="${t.del}">✕</button></div>`).join("") : `<div class="s">${t.none_yet}</div>`;
+    this._dlg.shadowRoot.innerHTML = `
+      <style>
+        .ov { position:fixed; inset:0; background:rgba(0,0,0,.5); z-index:9999; display:flex; align-items:center; justify-content:center; font-family:var(--paper-font-body1_-_font-family, Roboto, sans-serif); }
+        .pn { background:var(--card-background-color,#fff); color:var(--primary-text-color,#111); width:min(440px,94vw); max-height:88vh; overflow:auto; border-radius:18px; padding:18px; box-sizing:border-box; }
+        h2 { margin:0 0 12px; font-size:1.25em; display:flex; justify-content:space-between; align-items:center; }
+        h4 { margin:16px 0 6px; font-size:1em; }
+        .it { display:flex; justify-content:space-between; align-items:center; padding:10px 12px; border:1px solid var(--divider-color,#ddd); border-radius:12px; margin-bottom:8px; }
+        .s { color:var(--secondary-text-color,#666); font-size:.9em; }
+        label { display:block; font-size:.85em; color:var(--secondary-text-color,#666); margin:10px 0 3px; }
+        input { width:100%; box-sizing:border-box; padding:10px; font:inherit; border-radius:10px; border:1px solid var(--divider-color,#ccc); background:var(--secondary-background-color,#f4f4f4); color:inherit; }
+        .two { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+        button { font:inherit; cursor:pointer; color:inherit; }
+        .x { background:none; border:0; font-size:1.1em; color:var(--secondary-text-color,#666); }
+        .add { margin-top:14px; width:100%; padding:12px; border-radius:12px; border:0; background:var(--primary-color,#03a9f4); color:var(--text-primary-color,#fff); font-weight:600; }
+        .chips { display:flex; flex-wrap:wrap; gap:6px; } .chips button { border:1px solid var(--divider-color,#ccc); background:none; border-radius:14px; padding:4px 10px; }
+        .err { color:var(--error-color,#d32f2f); margin-top:8px; min-height:1em; font-size:.9em; }
+      </style>
+      <div class="ov"><div class="pn">
+        <h2><span>${t.prices}${c.name ? ` – ${esc(c.name)}` : ""}</span><button class="x" data-close>✕</button></h2>
+        ${rows}
+        <h4>${t.set_price}</h4>
+        <div class="s">${level ? t.hint_level : t.hint_range}</div>
+        ${refills.length ? `<label>${t.detected}</label><div class="chips">${refills.map((f) => `<button data-fill="${ymd(f.t)}|${f.amount}">${new Date(f.t).toLocaleDateString(this._lang)} · +${this._fmt(f.amount)} ${unit}</button>`).join("")}</div>` : ""}
+        <div class="two">
+          <div><label>${level ? t.refill : t.valid_from}</label><input type="date" id="f_from" value="${prefill.from || ymd(Date.now())}"></div>
+          ${level ? `<div><label>${t.amount} (${unit})</label><input type="number" id="f_amount" min="0" step="1" value="${prefill.amount || ""}"></div>`
+                  : `<div><label>${t.valid_to}</label><input type="date" id="f_to"></div>`}
+        </div>
+        <label>${t.price_in} ${unit}</label>
+        <input type="number" id="f_price" min="0" step="0.01" inputmode="decimal" value="${prefill.price ?? (last ? last.price : "")}">
+        <div class="err" id="err"></div>
+        <button class="add" data-add>${t.dlg_add}</button>
+      </div></div>`;
+    const root = this._dlg.shadowRoot;
+    root.querySelector(".ov").addEventListener("click", (e) => { if (e.target.classList.contains("ov")) this._closeDialog(); });
+    root.querySelector("[data-close]").onclick = () => this._closeDialog();
+    root.querySelectorAll("[data-del]").forEach((b) => (b.onclick = async () => {
+      this._prices[this._dlgEntity] = this._entries().filter((e) => e.id !== b.dataset.del);
+      await this._savePrices(); this._drawDialog(); this._render();
+    }));
+    root.querySelectorAll("[data-fill]").forEach((b) => (b.onclick = () => {
+      const [from, amount] = b.dataset.fill.split("|");
+      this._drawDialog({ from, amount, price: root.getElementById("f_price").value });
+    }));
+    root.querySelector("[data-add]").onclick = async () => {
+      const from = root.getElementById("f_from").value;
+      const price = parseFloat(String(root.getElementById("f_price").value).replace(",", "."));
+      if (!from || !Number.isFinite(price) || price < 0) { root.getElementById("err").textContent = t.bad_input; return; }
+      const entry = { id: String(Date.now()), from, price };
+      if (level) { const a = parseFloat(root.getElementById("f_amount").value); if (a > 0) entry.amount = a; }
+      else { const to = root.getElementById("f_to").value; if (to) entry.to = to; }
+      this._prices[this._dlgEntity] = [...this._entries(), entry];
+      await this._savePrices(); this._drawDialog(); this._render();
+    };
+  }
+
   _select(i) {
     if (i === this._idx) return;
     this._idx = i;
@@ -245,11 +428,12 @@ class VerbrauchshistorieCard extends HTMLElement {
   set hass(hass) {
     const first = !this._hass;
     this._hass = hass;
+    if (first) this._loadPrices();
     if (this._config && (first || this._loadedFor !== this._config.entity)) this._load();
     if (!this._timer) this._timer = setInterval(() => this._load(true), 10 * 60 * 1000);
   }
 
-  disconnectedCallback() { clearInterval(this._timer); this._timer = null; }
+  disconnectedCallback() { clearInterval(this._timer); this._timer = null; this._closeDialog(); }
   connectedCallback() { if (this._config && !this._timer && this._hass) this._timer = setInterval(() => this._load(true), 10 * 60 * 1000); }
 
   get _t() { const l = (this._hass?.language || "de").slice(0, 2); return I18N[l] || I18N.de; }
@@ -282,6 +466,7 @@ class VerbrauchshistorieCard extends HTMLElement {
       });
       const rows = stats?.[c.entity] || [];
       let events = rows.length ? statsToEvents(c.mode, rows, opts) : [];
+      let levels = c.mode === "level" ? levelsFromStats(rows) : [];
       let fallback = false;
       if (!rows.length) {
         const hist = await this._hass.callWS({
@@ -292,12 +477,13 @@ class VerbrauchshistorieCard extends HTMLElement {
           minimal_response: true, no_attributes: true, significant_changes_only: false,
         });
         events = statesToEvents(c.mode, hist?.[c.entity] || [], opts);
+        if (c.mode === "level") levels = levelsFromStates(hist?.[c.entity] || []);
         fallback = events.length > 0;
       }
-      res = { _events: events, _state: events.length ? "ready" : "empty", _fallback: fallback, _error: "" };
+      res = { _levels: levels, _events: events, _state: events.length ? "ready" : "empty", _fallback: fallback, _error: "" };
     } catch (err) {
       console.error("verbrauchshistorie:", err);
-      res = { _events: null, _state: "error", _fallback: false, _error: err?.message || String(err) };
+      res = { _levels: [], _events: null, _state: "error", _fallback: false, _error: err?.message || String(err) };
     }
     this._cache[c.entity] = res;
     if (c !== this._config) return; // inzwischen anderer Eintrag gewählt
@@ -325,6 +511,8 @@ class VerbrauchshistorieCard extends HTMLElement {
     return `${t.kw} ${isoWeek(key)}`;
   }
 
+  _costHtml(c) { return c != null && c > 0 ? `<small>${this._money(c)}</small>` : ""; }
+
   _chip(pct) {
     if (pct == null) return "";
     const down = pct <= 0;
@@ -342,7 +530,7 @@ class VerbrauchshistorieCard extends HTMLElement {
     else if (this._state === "error") body = `<div class="msg">${esc(this._error)}</div>`;
     else if (this._state === "empty") body = `<div class="msg">${t.no_data}</div>`;
     else {
-      const m = buildModel(this._events, this._period);
+      const m = buildModel(this._events, this._period, Date.now(), this._costEvents());
       const unit = esc(this._unit);
       const curTitle = { day: t.cur_day, week: t.cur_week, month: t.cur_month, year: t.cur_year }[this._period];
       const bar = (v) => `<div class="barwrap"><div class="bar" style="width:${Math.max(4, m.max ? (v / m.max) * 100 : 0)}%"></div></div>`;
@@ -370,13 +558,13 @@ class VerbrauchshistorieCard extends HTMLElement {
           lastYear = yr;
         }
         if (!grouped && lastYear === null) { rows += `<div class="list">`; lastYear = 0; }
-        rows += `<div class="row"><span class="lbl${this._period === 'day' ? ' wide' : ''}">${esc(this._label(r.key))}</span>${bar(r.value)}${this._chip(r.trend)}<span class="val">${this._fmt(r.value)} ${unit}</span></div>`;
+        rows += `<div class="row"><span class="lbl${this._period === 'day' ? ' wide' : ''}">${esc(this._label(r.key))}</span>${bar(r.value)}${this._chip(r.trend)}<span class="val">${this._fmt(r.value)} ${unit}${this._costHtml(r.cost)}</span></div>`;
       }
       if (lastYear !== null) rows += `</div>`;
 
       body = `${head}
         <h3>${curTitle}</h3>
-        <div class="list"><div class="row"><span class="lbl${this._period === 'day' ? ' wide' : ''}">${esc(this._label(m.curKey))}</span><div class="barwrap"><div class="bar cur" style="width:${Math.max(4, m.max ? (m.cur / m.max) * 100 : 0)}%"></div></div><span class="val">${this._fmt(m.cur)} ${unit}</span></div></div>
+        <div class="list"><div class="row"><span class="lbl${this._period === 'day' ? ' wide' : ''}">${esc(this._label(m.curKey))}</span><div class="barwrap"><div class="bar cur" style="width:${Math.max(4, m.max ? (m.cur / m.max) * 100 : 0)}%"></div></div><span class="val">${this._fmt(m.cur)} ${unit}${this._costHtml(m.curCost)}</span></div></div>
         <h3 class="big">${t.trend}</h3>${rows}
         ${this._fallback ? `<div class="msg small">${t.fallback}</div>` : ""}`;
     }
@@ -413,12 +601,16 @@ class VerbrauchshistorieCard extends HTMLElement {
         .chip ha-icon { --mdc-icon-size:22px; }
         .chip.good { background:color-mix(in srgb, var(--success-color,#43a047) 25%, transparent); }
         .chip.bad { background:color-mix(in srgb, var(--error-color,#db4437) 25%, transparent); }
+        .val small { display:block; font-weight:400; font-size:.8em; color:var(--secondary-text-color); }
+        .actions { display:flex; justify-content:flex-end; margin-top:10px; }
+        .pbtn { display:inline-flex; align-items:center; gap:4px; border:1px solid var(--divider-color); background:transparent; color:var(--primary-text-color); font:inherit; font-size:.9em; border-radius:16px; padding:4px 12px; cursor:pointer; }
         .val { min-width:64px; text-align:right; font-weight:500; white-space:nowrap; }
         .msg { padding:20px 4px; color:var(--secondary-text-color); } .msg.small { font-size:.85em; padding:12px 0 0; }
       </style>
       <ha-card>
         ${c.title ? `<div class="title">${esc(c.title)}</div>` : ""}
         <div class="seg">${["day", "week", "month", "year"].map((p) => `<button data-p="${p}" class="${p === this._period ? "on" : ""}">${t[p]}</button>`).join("")}</div>
+        <div class="actions"><button class="pbtn" data-prices><ha-icon icon="mdi:currency-eur" style="--mdc-icon-size:18px"></ha-icon>${this._entries().length ? `${t.prices} (${this._entries().length})` : t.set_price}</button></div>
         ${this._items.length > 1 ? `<div class="tags">${this._items.map((it, i) => `<button data-i="${i}" class="tag ${i === this._idx ? "on" : ""}">${esc(it.name || this._hass?.states?.[it.entity]?.attributes?.friendly_name || it.entity)}</button>`).join("")}</div>` : ""}
         <div class="top"><div style="flex:1"></div>${this._items.length === 1 && name ? `<span class="tag">${esc(name)}</span>` : ""}</div>
         ${body}
@@ -430,6 +622,7 @@ class VerbrauchshistorieCard extends HTMLElement {
 
     this.shadowRoot.querySelectorAll(".seg button").forEach((b) =>
       b.addEventListener("click", () => { this._period = b.dataset.p; this._render(); }));
+    this.shadowRoot.querySelector("[data-prices]").addEventListener("click", () => this._openDialog());
     this.shadowRoot.querySelectorAll("button.tag").forEach((b) =>
       b.addEventListener("click", () => this._select(Number(b.dataset.i))));
   }
@@ -510,5 +703,5 @@ window.customCards.push({
 console.info(`%c VERBRAUCHSHISTORIE %c ${VERSION} `, "background:#43a047;color:#fff", "");
 
 if (typeof globalThis !== "undefined" && globalThis.__VH_TEST) {
-  globalThis.__VH_TEST.fns = { statsToEvents, statesToEvents, buildModel, bucketStart, isoWeek, aggregate };
+  globalThis.__VH_TEST.fns = { costEventsRange, costEventsLevel, detectRefills, levelsFromStats, statsToEvents, statesToEvents, buildModel, bucketStart, isoWeek, aggregate };
 }
