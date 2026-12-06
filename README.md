@@ -39,7 +39,7 @@ decimals: 0
 | `decimals` | 0 | Nachkommastellen |
 | `min_drop` | 0 | nur `level`: Abnahmen kleiner als dieser Wert zählen nicht (Rauschen) |
 | `history_years` | 3 | Wie viele Jahre Statistik geladen werden |
-| `default_period` | `month` | `week`, `month`, `year` |
+| `default_period` | `month` | `day`, `week`, `month`, `year` |
 
 ## Datenquelle / wichtig
 

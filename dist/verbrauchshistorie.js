@@ -12,7 +12,8 @@ const VERSION = "0.1.0";
 
 const I18N = {
   de: {
-    week: "Woche", month: "Monat", year: "Jahr",
+    day: "Tag", week: "Woche", month: "Monat", year: "Jahr",
+    cur_day: "Heute", last7: "letzte 7 Tage",
     cur_week: "Laufende Woche", cur_month: "Laufender Monat", cur_year: "Laufendes Jahr",
     trend: "Verbrauch / Trend zum Vorjahr",
     lower: "niedriger", higher: "höher",
@@ -27,7 +28,8 @@ const I18N = {
     f_decimals: "Nachkommastellen", f_min_drop: "Mindest-Abnahme (nur Füllstand)",
   },
   en: {
-    week: "Week", month: "Month", year: "Year",
+    day: "Day", week: "Week", month: "Month", year: "Year",
+    cur_day: "Today", last7: "last 7 days",
     cur_week: "Current week", cur_month: "Current month", cur_year: "Current year",
     trend: "Consumption / trend vs. last year",
     lower: "lower", higher: "higher",
@@ -51,6 +53,7 @@ function bucketStart(ms, period) {
   const d = new Date(ms);
   if (period === "year") return new Date(d.getFullYear(), 0, 1).getTime();
   if (period === "month") return new Date(d.getFullYear(), d.getMonth(), 1).getTime();
+  if (period === "day") return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
   const back = (d.getDay() + 6) % 7; // Montag = 0
   return new Date(d.getFullYear(), d.getMonth(), d.getDate() - back).getTime();
 }
@@ -60,6 +63,7 @@ function prevYearStart(ms, period) {
   const d = new Date(ms);
   if (period === "year") return new Date(d.getFullYear() - 1, 0, 1).getTime();
   if (period === "month") return new Date(d.getFullYear() - 1, d.getMonth(), 1).getTime();
+  if (period === "day") return new Date(d.getFullYear() - 1, d.getMonth(), d.getDate()).getTime();
   return new Date(d.getFullYear(), d.getMonth(), d.getDate() - 364).getTime(); // 52 Wochen
 }
 
@@ -157,12 +161,16 @@ function buildModel(events, period, now = Date.now()) {
   const y = new Date(now).getFullYear();
   if (period === "month") keys = keys.filter((k) => new Date(k).getFullYear() >= y - 1);
   if (period === "week") keys = keys.slice(0, 12);
+  if (period === "day") keys = keys.slice(0, 31);
 
   const rows = keys.map((k) => ({ key: k, value: agg.get(k), trend: trendOf(k) }));
 
   // Kopfzeile: Vergleich zum Vorjahreszeitraum
   let from, to, labelKey, labelAt;
-  if (period === "week") {
+  if (period === "day") {
+    to = curKey; from = new Date(new Date(curKey).getFullYear(), new Date(curKey).getMonth(), new Date(curKey).getDate() - 7).getTime();
+    labelKey = "last7";
+  } else if (period === "week") {
     to = curKey; from = new Date(new Date(curKey).getFullYear(), new Date(curKey).getMonth(), new Date(curKey).getDate() - 28).getTime();
     labelKey = "last4";
   } else if (period === "month" && new Date(curKey).getMonth() > 0) {
@@ -285,6 +293,7 @@ class VerbrauchshistorieCard extends HTMLElement {
   _label(key) {
     const t = this._t;
     if (this._period === "year") return String(new Date(key).getFullYear());
+    if (this._period === "day") return new Date(key).toLocaleDateString(this._lang, { weekday: "short", day: "numeric", month: "numeric" });
     if (this._period === "month") return new Date(key).toLocaleDateString(this._lang, { month: "short" }).replace(".", "");
     return `${t.kw} ${isoWeek(key)}`;
   }
@@ -308,7 +317,7 @@ class VerbrauchshistorieCard extends HTMLElement {
     else {
       const m = buildModel(this._events, this._period);
       const unit = esc(this._unit);
-      const curTitle = { week: t.cur_week, month: t.cur_month, year: t.cur_year }[this._period];
+      const curTitle = { day: t.cur_day, week: t.cur_week, month: t.cur_month, year: t.cur_year }[this._period];
       const bar = (v) => `<div class="barwrap"><div class="bar" style="width:${Math.max(4, m.max ? (v / m.max) * 100 : 0)}%"></div></div>`;
 
       let head = "";
@@ -325,20 +334,22 @@ class VerbrauchshistorieCard extends HTMLElement {
       let rows = "", lastYear = null;
       const grouped = this._period !== "year";
       for (const r of m.rows) {
-        const yr = new Date(r.key).getFullYear();
+        const dk = new Date(r.key);
+        const yr = this._period === "day" ? dk.getFullYear() * 12 + dk.getMonth() : dk.getFullYear();
         if (grouped && yr !== lastYear) {
           if (lastYear !== null) rows += `</div>`;
-          rows += `<h3>${yr}</h3><div class="list">`;
+          const h = this._period === "day" ? dk.toLocaleDateString(this._lang, { month: "long", year: "numeric" }) : dk.getFullYear();
+          rows += `<h3>${h}</h3><div class="list">`;
           lastYear = yr;
         }
         if (!grouped && lastYear === null) { rows += `<div class="list">`; lastYear = 0; }
-        rows += `<div class="row"><span class="lbl">${esc(this._label(r.key))}</span>${bar(r.value)}${this._chip(r.trend)}<span class="val">${this._fmt(r.value)} ${unit}</span></div>`;
+        rows += `<div class="row"><span class="lbl${this._period === 'day' ? ' wide' : ''}">${esc(this._label(r.key))}</span>${bar(r.value)}${this._chip(r.trend)}<span class="val">${this._fmt(r.value)} ${unit}</span></div>`;
       }
       if (lastYear !== null) rows += `</div>`;
 
       body = `${head}
         <h3>${curTitle}</h3>
-        <div class="list"><div class="row"><span class="lbl">${esc(this._label(m.curKey))}</span><div class="barwrap"><div class="bar cur" style="width:${Math.max(4, m.max ? (m.cur / m.max) * 100 : 0)}%"></div></div><span class="val">${this._fmt(m.cur)} ${unit}</span></div></div>
+        <div class="list"><div class="row"><span class="lbl${this._period === 'day' ? ' wide' : ''}">${esc(this._label(m.curKey))}</span><div class="barwrap"><div class="bar cur" style="width:${Math.max(4, m.max ? (m.cur / m.max) * 100 : 0)}%"></div></div><span class="val">${this._fmt(m.cur)} ${unit}</span></div></div>
         <h3 class="big">${t.trend}</h3>${rows}
         ${this._fallback ? `<div class="msg small">${t.fallback}</div>` : ""}`;
     }
@@ -363,7 +374,7 @@ class VerbrauchshistorieCard extends HTMLElement {
         .list { border:1px solid var(--divider-color); border-radius:18px; overflow:hidden; }
         .row { display:flex; align-items:center; gap:10px; padding:12px 14px; border-top:1px solid var(--divider-color); }
         .row:first-child { border-top:0; }
-        .lbl { width:42px; flex:none; }
+        .lbl { width:42px; flex:none; } .lbl.wide { width:84px; }
         .barwrap { flex:1; min-width:0; }
         .bar { height:28px; border-radius:9px; background:var(--disabled-color,#9aa0ac); }
         .bar.cur { background:var(--secondary-background-color); }
@@ -376,7 +387,7 @@ class VerbrauchshistorieCard extends HTMLElement {
       </style>
       <ha-card>
         ${c.title ? `<div class="title">${esc(c.title)}</div>` : ""}
-        <div class="seg">${["week", "month", "year"].map((p) => `<button data-p="${p}" class="${p === this._period ? "on" : ""}">${t[p]}</button>`).join("")}</div>
+        <div class="seg">${["day", "week", "month", "year"].map((p) => `<button data-p="${p}" class="${p === this._period ? "on" : ""}">${t[p]}</button>`).join("")}</div>
         <div class="top"><div style="flex:1">${this._state === "ready" ? "" : ""}</div>${name ? `<span class="tag">${esc(name)}</span>` : ""}</div>
         ${body}
       </ha-card>`;
