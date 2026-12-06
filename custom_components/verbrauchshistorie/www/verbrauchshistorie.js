@@ -8,7 +8,7 @@
  *   energy – Zählerstand (kWh/Wh, total_increasing): Verbrauch = Differenz
  */
 
-const VERSION = "0.3.0";
+const VERSION = "0.1.0";
 const PRICE_KEY = "verbrauchshistorie_prices";
 
 const I18N = {
@@ -28,6 +28,7 @@ const I18N = {
     f_entity: "Entität", f_name: "Name (Chip)", f_title: "Titel", f_mode: "Modus", f_unit: "Einheit",
     add: "+ Entität hinzufügen", remove: "Entfernen", f_default_period: "Startansicht",
     user_only: "Die Integration „Verbrauchshistorie“ ist nicht eingerichtet – Preise werden nur für diesen Benutzer gespeichert.",
+    edit: "Bearbeiten", dlg_save: "Speichern", cancel: "Abbrechen", edit_price: "Preis bearbeiten",
     set_price: "Preis anlegen", prices: "Preise", valid_from: "Gültig ab", valid_to: "Gültig bis (optional)",
     price_in: "Preis in ct pro", amount: "Menge (optional)", dlg_add: "Hinzufügen", del: "Löschen", open_end: "offen",
     detected: "Erkannte Befüllungen – antippen zum Übernehmen", none_yet: "Noch keine Preise angelegt.", close: "Schließen",
@@ -51,6 +52,7 @@ const I18N = {
     f_entity: "Entity", f_name: "Name (chip)", f_title: "Title", f_mode: "Mode", f_unit: "Unit",
     add: "+ Add entity", remove: "Remove", f_default_period: "Start view",
     user_only: "The \"Verbrauchshistorie\" integration is not set up – prices are stored for this user only.",
+    edit: "Edit", dlg_save: "Save", cancel: "Cancel", edit_price: "Edit price",
     set_price: "Add price", prices: "Prices", valid_from: "Valid from", valid_to: "Valid until (optional)",
     price_in: "Price in ct per", amount: "Amount (optional)", dlg_add: "Add", del: "Delete", open_end: "open",
     detected: "Detected refills – tap to use", none_yet: "No prices yet.", close: "Close",
@@ -376,10 +378,10 @@ class VerbrauchshistorieCard extends HTMLElement {
     const unit = esc(this._unit);
     const refills = level ? detectRefills(this._levels || []).slice(0, 6) : [];
     const last = list[0];
-    const rows = list.length ? list.map((e, i) => `<div class="it">
+    const rows = list.length ? list.map((e, i) => `<div class="it${e.id === prefill.id ? " editing" : ""}">
         <div><b>${level ? `${t.refill} ${dfmt(e.from)}` : `${dfmt(e.from)} – ${e.to ? dfmt(e.to) : t.open_end}`}</b>
         <div class="s">${level && e.amount ? `${this._fmt(Number(e.amount))} ${unit} · ` : ""}${e.price.toLocaleString(this._lang, { maximumFractionDigits: 3 })} ct / ${unit}</div></div>
-        <button class="x" data-del="${esc(e.id)}" title="${t.del}">✕</button></div>`).join("") : `<div class="s">${t.none_yet}</div>`;
+        <div class="ac"><button class="x" data-edit="${esc(e.id)}" title="${t.edit}">✎</button><button class="x" data-del="${esc(e.id)}" title="${t.del}">✕</button></div></div>`).join("") : `<div class="s">${t.none_yet}</div>`;
     this._dlg.shadowRoot.innerHTML = `
       <style>
         .ov { position:fixed; inset:0; background:rgba(0,0,0,.5); z-index:9999; display:flex; align-items:center; justify-content:center; font-family:var(--paper-font-body1_-_font-family, Roboto, sans-serif); }
@@ -392,6 +394,9 @@ class VerbrauchshistorieCard extends HTMLElement {
         input { width:100%; box-sizing:border-box; padding:10px; font:inherit; border-radius:10px; border:1px solid var(--divider-color,#ccc); background:var(--secondary-background-color,#f4f4f4); color:inherit; }
         .two { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
         button { font:inherit; cursor:pointer; color:inherit; }
+        .ac { display:flex; gap:2px; flex:none; } .ver { margin-top:14px; text-align:center; font-size:.75em; color:var(--secondary-text-color,#666); opacity:.7; }
+        .it.editing { border-color:var(--primary-color,#03a9f4); }
+        .ghost { margin-top:8px; width:100%; padding:10px; border-radius:12px; border:1px solid var(--divider-color,#ccc); background:none; }
         .x { background:none; border:0; font-size:1.1em; color:var(--secondary-text-color,#666); }
         .add { margin-top:14px; width:100%; padding:12px; border-radius:12px; border:0; background:var(--primary-color,#03a9f4); color:var(--text-primary-color,#fff); font-weight:600; }
         .chips { display:flex; flex-wrap:wrap; gap:6px; } .chips button { border:1px solid var(--divider-color,#ccc); background:none; border-radius:14px; padding:4px 10px; }
@@ -400,19 +405,21 @@ class VerbrauchshistorieCard extends HTMLElement {
       <div class="ov"><div class="pn">
         <h2><span>${t.prices}${c.name ? ` – ${esc(c.name)}` : ""}</span><button class="x" data-close>✕</button></h2>
         ${rows}
-        <h4>${t.set_price}</h4>
+        <h4>${prefill.id ? t.edit_price : t.set_price}</h4>
         <div class="s">${level ? t.hint_level : t.hint_range}</div>
         ${this._backend === "user" ? `<div class="s" style="margin-top:6px">⚠ ${t.user_only}</div>` : ""}
         ${refills.length ? `<label>${t.detected}</label><div class="chips">${refills.map((f) => `<button data-fill="${ymd(f.t)}|${f.amount}">${new Date(f.t).toLocaleDateString(this._lang)} · +${this._fmt(f.amount)} ${unit}</button>`).join("")}</div>` : ""}
         <div class="two">
           <div><label>${level ? t.refill : t.valid_from}</label><input type="date" id="f_from" value="${prefill.from || ymd(Date.now())}"></div>
           ${level ? `<div><label>${t.amount} (${unit})</label><input type="number" id="f_amount" min="0" step="1" value="${prefill.amount || ""}"></div>`
-                  : `<div><label>${t.valid_to}</label><input type="date" id="f_to"></div>`}
+                  : `<div><label>${t.valid_to}</label><input type="date" id="f_to" value="${prefill.to || ""}"></div>`}
         </div>
         <label>${t.price_in} ${unit}</label>
         <input type="number" id="f_price" min="0" step="0.01" inputmode="decimal" value="${prefill.price ?? (last ? last.price : "")}">
         <div class="err" id="err"></div>
-        <button class="add" data-add>${t.dlg_add}</button>
+        <button class="add" data-add>${prefill.id ? t.dlg_save : t.dlg_add}</button>
+        ${prefill.id ? `<button class="ghost" data-cancel>${t.cancel}</button>` : ""}
+        <div class="ver">Verbrauchshistorie v${VERSION}</div>
       </div></div>`;
     const root = this._dlg.shadowRoot;
     root.querySelector(".ov").addEventListener("click", (e) => { if (e.target.classList.contains("ov")) this._closeDialog(); });
@@ -421,6 +428,11 @@ class VerbrauchshistorieCard extends HTMLElement {
       this._prices[this._dlgEntity] = this._entries().filter((e) => e.id !== b.dataset.del);
       await this._savePrices(this._dlgEntity); this._drawDialog(); this._render();
     }));
+    root.querySelectorAll("[data-edit]").forEach((b) => (b.onclick = () => {
+      const e = this._entries().find((x) => x.id === b.dataset.edit);
+      if (e) this._drawDialog({ id: e.id, from: e.from, to: e.to || "", amount: e.amount || "", price: e.price });
+    }));
+    root.querySelector("[data-cancel]")?.addEventListener("click", () => this._drawDialog());
     root.querySelectorAll("[data-fill]").forEach((b) => (b.onclick = () => {
       const [from, amount] = b.dataset.fill.split("|");
       this._drawDialog({ from, amount, price: root.getElementById("f_price").value });
@@ -429,10 +441,10 @@ class VerbrauchshistorieCard extends HTMLElement {
       const from = root.getElementById("f_from").value;
       const price = parseFloat(String(root.getElementById("f_price").value).replace(",", "."));
       if (!from || !Number.isFinite(price) || price < 0) { root.getElementById("err").textContent = t.bad_input; return; }
-      const entry = { id: String(Date.now()), from, price };
+      const entry = { id: prefill.id || String(Date.now()), from, price };
       if (level) { const a = parseFloat(root.getElementById("f_amount").value); if (a > 0) entry.amount = a; }
       else { const to = root.getElementById("f_to").value; if (to) entry.to = to; }
-      this._prices[this._dlgEntity] = [...this._entries(), entry];
+      this._prices[this._dlgEntity] = prefill.id ? this._entries().map((x) => (x.id === prefill.id ? entry : x)) : [...this._entries(), entry];
       await this._savePrices(this._dlgEntity); this._drawDialog(); this._render();
     };
   }
@@ -589,7 +601,8 @@ class VerbrauchshistorieCard extends HTMLElement {
         <h3>${curTitle}</h3>
         <div class="list"><div class="row"><span class="lbl${this._period === 'day' ? ' wide' : ''}">${esc(this._label(m.curKey))}</span><div class="barwrap"><div class="bar cur" style="width:${Math.max(4, m.max ? (m.cur / m.max) * 100 : 0)}%"></div></div><span class="val">${this._fmt(m.cur)} ${unit}${this._costHtml(m.curCost)}</span></div></div>
         <h3 class="big">${t.trend}</h3>${rows}
-        ${this._fallback ? `<div class="msg small">${t.fallback}</div>` : ""}`;
+        ${this._fallback ? `<div class="msg small">${t.fallback}</div>` : ""}
+        <div class="ver">v${VERSION}</div>`;
     }
 
     this.shadowRoot.innerHTML = `
@@ -625,6 +638,7 @@ class VerbrauchshistorieCard extends HTMLElement {
         .chip.good { background:color-mix(in srgb, var(--success-color,#43a047) 25%, transparent); }
         .chip.bad { background:color-mix(in srgb, var(--error-color,#db4437) 25%, transparent); }
         .val small { display:block; font-weight:400; font-size:.8em; color:var(--secondary-text-color); }
+        .ver { margin-top:14px; text-align:center; font-size:.75em; color:var(--secondary-text-color); opacity:.6; }
         .actions { display:flex; justify-content:flex-end; margin-top:10px; }
         .pbtn { display:inline-flex; align-items:center; gap:4px; border:1px solid var(--divider-color); background:transparent; color:var(--primary-text-color); font:inherit; font-size:.9em; border-radius:16px; padding:4px 12px; cursor:pointer; }
         .val { min-width:64px; text-align:right; font-weight:500; white-space:nowrap; }

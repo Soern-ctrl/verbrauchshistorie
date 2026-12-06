@@ -62,7 +62,7 @@ Im Karten-Editor kannst du Entitäten über „+ Entität hinzufügen“ ergänz
 
 ## Preise & Kosten
 
-Der Button **Preis anlegen** (danach „Preise (n)“) öffnet ein Popup mit den angelegten Preisen und einem Formular zum Hinzufügen. Sobald Preise existieren, steht unter jedem Verbrauchswert der Betrag in €.
+Der Button **Preis anlegen** (danach „Preise (n)“) öffnet ein Popup mit den angelegten Preisen und einem Formular zum Hinzufügen. Mit ✎ lässt sich ein Eintrag bearbeiten, mit ✕ löschen. Sobald Preise existieren, steht unter jedem Verbrauchswert der Betrag in €.
 
 * **Strom / Gas / Wasser** (`power`, `energy`): Preis in ct pro Einheit mit Gültigkeitszeitraum, z. B. `30 ct/kWh` von 1.1.2020 bis 31.12.2026 und `32 ct/kWh` ab 1.1.2027 (ohne „Gültig bis“ gilt der Preis bis zum nächsten Eintrag).
 * **Heizöl** (`level`): Preis pro **Tankung**. Der Preis wird mit dem Restbestand im Tank zum gewichteten Durchschnitt gemischt (Beispiel: 500 L Rest zu 1,00 € + 500 L neu zu 1,20 € → 1,10 €/L). Die Menge kann leer bleiben – sie wird aus dem Anstieg des Füllstands erkannt, erkannte Befüllungen werden im Popup zum Übernehmen angeboten. Teilbefüllungen sind damit kein Problem.
