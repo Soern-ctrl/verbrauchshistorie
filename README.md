@@ -1,1 +1,59 @@
-# verbrauchshistorie
+# Verbrauchshistorie
+
+Dashboard-Karte für Home Assistant (HACS, Kategorie **Dashboard**): Verbrauch pro **Woche / Monat / Jahr** mit **Trend zum Vorjahr** – für Heizöl, Strom und alles Ähnliche.
+
+* **Heizöl** (nur Füllstand): Verbrauch = Abnahme des Füllstands, Nachfüllen wird ignoriert.
+* **Strom** (nur aktuelle Leistung in W): Verbrauch = Leistung über die Zeit integriert (kWh).
+* **Strom-Zähler** (kWh, `total_increasing`): Verbrauch = Differenz.
+
+## Installation
+
+1. HACS → ⋮ → *Benutzerdefinierte Repositories* → dieses Repo, Kategorie **Dashboard**.
+2. Installieren, Browser-Cache neu laden.
+3. Dashboard bearbeiten → Karte hinzufügen → **Verbrauchshistorie** → Entität wählen.
+
+## YAML
+
+```yaml
+type: custom:verbrauchshistorie-card
+entity: sensor.oilfox_on0425748721_filllevelquantity
+mode: level          # level | power | energy
+name: Heizöl         # Chip oben rechts
+```
+
+```yaml
+type: custom:verbrauchshistorie-card
+entity: sensor.og_power
+mode: power
+name: Strom
+decimals: 0
+```
+
+| Option | Standard | Beschreibung |
+|---|---|---|
+| `entity` | – | Sensor (Pflicht) |
+| `mode` | `power` | `level`, `power`, `energy` |
+| `name` | – | Beschriftung des Chips |
+| `title` | – | Titel über der Karte |
+| `unit` | L / kWh | Anzeigeeinheit |
+| `decimals` | 0 | Nachkommastellen |
+| `min_drop` | 0 | nur `level`: Abnahmen kleiner als dieser Wert zählen nicht (Rauschen) |
+| `history_years` | 3 | Wie viele Jahre Statistik geladen werden |
+| `default_period` | `month` | `week`, `month`, `year` |
+
+## Datenquelle / wichtig
+
+Die Karte liest die **Langzeitstatistiken** des Recorders. Dafür braucht die Entität eine `state_class`
+(`measurement` für Füllstand/Leistung, `total_increasing` für Zähler). Fehlt sie, zeigt die Karte nur die
+letzten Tage aus dem Recorder-Verlauf (mit Hinweis). Lösung per Template-Sensor:
+
+```yaml
+template:
+  - sensor:
+      - name: Heizöl Füllstand
+        unit_of_measurement: L
+        state_class: measurement
+        state: "{{ states('sensor.oilfox_on0425748721_filllevelquantity') }}"
+```
+
+Statistiken entstehen erst ab dem Zeitpunkt, ab dem die `state_class` gesetzt ist – ein Vorjahrestrend erscheint also erst nach einem Jahr.
