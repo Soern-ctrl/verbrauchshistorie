@@ -1,0 +1,21 @@
+# Dashboard bearbeiten → Karte hinzufügen → ganz unten „Manuell“ → diesen Inhalt einfügen.
+# Entitäts-IDs anpassen (Entwicklerwerkzeuge → Zustände).
+
+type: custom:verbrauchshistorie-card
+default_period: month          # day | week | month | year
+entities:
+  - entity: sensor.og_power                 # Strom: aktuelle Leistung in W
+    mode: power
+    name: Strom
+  - entity: sensor.heizoel_fuellstand       # Heizöl: Füllstand in L (Template-Sensor mit state_class)
+    mode: level
+    name: Heizöl
+    min_drop: 0.5                           # Rauschen unter 0,5 L ignorieren
+  # Weitere Beispiele:
+  # - entity: sensor.stromzaehler_gesamt    # Zähler in kWh (total_increasing)
+  #   mode: energy
+  #   name: Strom (Zähler)
+  # - entity: sensor.gaszaehler             # Zähler in m³
+  #   mode: energy
+  #   name: Gas
+  #   unit: m³

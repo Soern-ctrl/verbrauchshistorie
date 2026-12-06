@@ -1,0 +1,14 @@
+# In deine configuration.yaml einfügen (oder per UI: Einstellungen → Geräte & Dienste → Helfer → Template → Sensor).
+# Danach: Konfiguration prüfen + Template-Entitäten neu laden (oder Home Assistant neu starten).
+#
+# Warum? Die Karte liest die Langzeitstatistiken. Die sind nur vorhanden, wenn ein Sensor eine
+# state_class hat. Der OilFox-Füllstand hat vermutlich keine – dieser Sensor ergänzt sie.
+
+template:
+  - sensor:
+      - name: "Heizoel Fuellstand"          # -> sensor.heizoel_fuellstand
+        unique_id: heizoel_fuellstand
+        unit_of_measurement: "L"
+        state_class: measurement
+        state: "{{ states('sensor.DEIN_OILFOX_FILLLEVELQUANTITY') | float(none) }}"
+        availability: "{{ states('sensor.DEIN_OILFOX_FILLLEVELQUANTITY') | is_number }}"
