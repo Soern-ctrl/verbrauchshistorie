@@ -20,7 +20,7 @@ Dashboard-Karte mit Begleit-Integration für Home Assistant (HACS, Kategorie **I
 
 ```yaml
 type: custom:verbrauchshistorie-card
-entity: sensor.oilfox_on0425748721_filllevelquantity
+entity: sensor.oilfox_filllevelquantity
 mode: level          # level | power | energy
 name: Heizöl         # Chip oben rechts
 ```
@@ -44,7 +44,7 @@ entities:
   - entity: sensor.og_power
     mode: power
     name: Strom
-  - entity: sensor.oilfox_on0425748721_filllevelquantity
+  - entity: sensor.oilfox_filllevelquantity
     mode: level
     name: Heizöl
   - entity: sensor.gaszaehler
@@ -93,7 +93,7 @@ template:
       - name: Heizöl Füllstand
         unit_of_measurement: L
         state_class: measurement
-        state: "{{ states('sensor.oilfox_on0425748721_filllevelquantity') }}"
+        state: "{{ states('sensor.oilfox_filllevelquantity') }}"
 ```
 
 Statistiken entstehen erst ab dem Zeitpunkt, ab dem die `state_class` gesetzt ist – ein Vorjahrestrend erscheint also erst nach einem Jahr.
