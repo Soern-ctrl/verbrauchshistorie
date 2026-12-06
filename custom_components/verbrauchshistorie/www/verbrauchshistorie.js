@@ -8,7 +8,7 @@
  *   energy – Zählerstand (kWh/Wh, total_increasing): Verbrauch = Differenz
  */
 
-const VERSION = "0.2.0";
+const VERSION = "0.3.0";
 const PRICE_KEY = "verbrauchshistorie_prices";
 
 const I18N = {
@@ -27,6 +27,7 @@ const I18N = {
     mode_level: "Füllstand (Tank)", mode_power: "Leistung (W)", mode_energy: "Zählerstand (kWh)",
     f_entity: "Entität", f_name: "Name (Chip)", f_title: "Titel", f_mode: "Modus", f_unit: "Einheit",
     add: "+ Entität hinzufügen", remove: "Entfernen", f_default_period: "Startansicht",
+    user_only: "Die Integration „Verbrauchshistorie“ ist nicht eingerichtet – Preise werden nur für diesen Benutzer gespeichert.",
     set_price: "Preis anlegen", prices: "Preise", valid_from: "Gültig ab", valid_to: "Gültig bis (optional)",
     price_in: "Preis in ct pro", amount: "Menge (optional)", dlg_add: "Hinzufügen", del: "Löschen", open_end: "offen",
     detected: "Erkannte Befüllungen – antippen zum Übernehmen", none_yet: "Noch keine Preise angelegt.", close: "Schließen",
@@ -49,6 +50,7 @@ const I18N = {
     mode_level: "Fill level (tank)", mode_power: "Power (W)", mode_energy: "Meter reading (kWh)",
     f_entity: "Entity", f_name: "Name (chip)", f_title: "Title", f_mode: "Mode", f_unit: "Unit",
     add: "+ Add entity", remove: "Remove", f_default_period: "Start view",
+    user_only: "The \"Verbrauchshistorie\" integration is not set up – prices are stored for this user only.",
     set_price: "Add price", prices: "Prices", valid_from: "Valid from", valid_to: "Valid until (optional)",
     price_in: "Price in ct per", amount: "Amount (optional)", dlg_add: "Add", del: "Delete", open_end: "open",
     detected: "Detected refills – tap to use", none_yet: "No prices yet.", close: "Close",
@@ -305,18 +307,36 @@ class VerbrauchshistorieCard extends HTMLElement {
     if (this._hass) this._load();
   }
 
+  /** Preise laden: bevorzugt zentral über die Integration (für alle Benutzer), sonst Benutzerdaten. */
   async _loadPrices() {
-    try {
-      const r = await this._hass.callWS({ type: "frontend/get_user_data", key: PRICE_KEY });
-      this._prices = r?.value || {};
-    } catch (e) { this._prices = {}; }
+    let shared = null, user = {};
+    try { shared = await this._hass.callWS({ type: "verbrauchshistorie/prices/get" }); } catch (e) { shared = null; }
+    try { user = (await this._hass.callWS({ type: "frontend/get_user_data", key: PRICE_KEY }))?.value || {}; } catch (e) { user = {}; }
+    if (shared) {
+      this._backend = "shared";
+      // einmalige Übernahme früher lokal gespeicherter Preise in den zentralen Speicher
+      const mig = Object.keys(user).filter((k) => Array.isArray(user[k]) && user[k].length && !(shared[k] && shared[k].length));
+      try {
+        for (const k of mig) shared = await this._hass.callWS({ type: "verbrauchshistorie/prices/set", entity_id: k, entries: user[k] });
+        if (mig.length) await this._hass.callWS({ type: "frontend/set_user_data", key: PRICE_KEY, value: {} });
+      } catch (e) { console.error("verbrauchshistorie: Migration fehlgeschlagen", e); }
+      this._prices = shared;
+    } else {
+      this._backend = "user";
+      this._prices = user;
+    }
     this._pricesLoaded = true;
     this._render();
   }
 
-  async _savePrices() {
-    try { await this._hass.callWS({ type: "frontend/set_user_data", key: PRICE_KEY, value: this._prices }); }
-    catch (e) { console.error("verbrauchshistorie: Preise konnten nicht gespeichert werden", e); }
+  async _savePrices(entity) {
+    try {
+      if (this._backend === "shared") {
+        this._prices = await this._hass.callWS({ type: "verbrauchshistorie/prices/set", entity_id: entity, entries: this._prices[entity] || [] });
+      } else {
+        await this._hass.callWS({ type: "frontend/set_user_data", key: PRICE_KEY, value: this._prices });
+      }
+    } catch (e) { console.error("verbrauchshistorie: Preise konnten nicht gespeichert werden", e); }
   }
 
   _entries() { return (this._prices && this._prices[this._config.entity]) || []; }
@@ -335,7 +355,9 @@ class VerbrauchshistorieCard extends HTMLElement {
     return v.toLocaleString(this._lang, { style: "currency", currency: this._config.currency || "EUR" });
   }
 
-  _openDialog() {
+  async _openDialog() {
+    this._closeDialog();
+    await this._loadPrices(); // aktuellen Stand holen (andere Geräte/Benutzer)
     this._closeDialog();
     const host = document.createElement("div");
     host.attachShadow({ mode: "open" });
@@ -380,6 +402,7 @@ class VerbrauchshistorieCard extends HTMLElement {
         ${rows}
         <h4>${t.set_price}</h4>
         <div class="s">${level ? t.hint_level : t.hint_range}</div>
+        ${this._backend === "user" ? `<div class="s" style="margin-top:6px">⚠ ${t.user_only}</div>` : ""}
         ${refills.length ? `<label>${t.detected}</label><div class="chips">${refills.map((f) => `<button data-fill="${ymd(f.t)}|${f.amount}">${new Date(f.t).toLocaleDateString(this._lang)} · +${this._fmt(f.amount)} ${unit}</button>`).join("")}</div>` : ""}
         <div class="two">
           <div><label>${level ? t.refill : t.valid_from}</label><input type="date" id="f_from" value="${prefill.from || ymd(Date.now())}"></div>
@@ -396,7 +419,7 @@ class VerbrauchshistorieCard extends HTMLElement {
     root.querySelector("[data-close]").onclick = () => this._closeDialog();
     root.querySelectorAll("[data-del]").forEach((b) => (b.onclick = async () => {
       this._prices[this._dlgEntity] = this._entries().filter((e) => e.id !== b.dataset.del);
-      await this._savePrices(); this._drawDialog(); this._render();
+      await this._savePrices(this._dlgEntity); this._drawDialog(); this._render();
     }));
     root.querySelectorAll("[data-fill]").forEach((b) => (b.onclick = () => {
       const [from, amount] = b.dataset.fill.split("|");
@@ -410,7 +433,7 @@ class VerbrauchshistorieCard extends HTMLElement {
       if (level) { const a = parseFloat(root.getElementById("f_amount").value); if (a > 0) entry.amount = a; }
       else { const to = root.getElementById("f_to").value; if (to) entry.to = to; }
       this._prices[this._dlgEntity] = [...this._entries(), entry];
-      await this._savePrices(); this._drawDialog(); this._render();
+      await this._savePrices(this._dlgEntity); this._drawDialog(); this._render();
     };
   }
 

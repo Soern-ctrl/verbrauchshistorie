@@ -1,6 +1,6 @@
 # Verbrauchshistorie
 
-Dashboard-Karte für Home Assistant (HACS, Kategorie **Dashboard**): Verbrauch pro **Woche / Monat / Jahr** mit **Trend zum Vorjahr** – für Heizöl, Strom und alles Ähnliche.
+Dashboard-Karte mit Begleit-Integration für Home Assistant (HACS, Kategorie **Integration**): Verbrauch pro **Woche / Monat / Jahr** mit **Trend zum Vorjahr** – für Heizöl, Strom und alles Ähnliche.
 
 * **Heizöl** (nur Füllstand): Verbrauch = Abnahme des Füllstands, Nachfüllen wird ignoriert.
 * **Strom** (nur aktuelle Leistung in W): Verbrauch = Leistung über die Zeit integriert (kWh).
@@ -8,9 +8,13 @@ Dashboard-Karte für Home Assistant (HACS, Kategorie **Dashboard**): Verbrauch p
 
 ## Installation
 
-1. HACS → ⋮ → *Benutzerdefinierte Repositories* → dieses Repo, Kategorie **Dashboard**.
-2. Installieren, Browser-Cache neu laden.
-3. Dashboard bearbeiten → Karte hinzufügen → **Verbrauchshistorie** → Entität wählen.
+1. HACS → ⋮ → *Benutzerdefinierte Repositories* → dieses Repo, Kategorie **Integration**.
+2. Installieren, Home Assistant neu starten.
+3. Einstellungen → Geräte & Dienste → *Integration hinzufügen* → **Verbrauchshistorie** (ein Klick, keine Einstellungen).
+4. Browser-Cache neu laden. Die Karte wird von der Integration automatisch geladen – eine Dashboard-Ressource ist **nicht** nötig.
+5. Dashboard bearbeiten → Karte hinzufügen → **Verbrauchshistorie** → Entität wählen.
+
+> Bereits als „Dashboard“-Repository installiert? Dort entfernen und die Ressource löschen, sonst wird die Karte doppelt geladen.
 
 ## YAML
 
@@ -63,7 +67,7 @@ Der Button **Preis anlegen** (danach „Preise (n)“) öffnet ein Popup mit den
 * **Strom / Gas / Wasser** (`power`, `energy`): Preis in ct pro Einheit mit Gültigkeitszeitraum, z. B. `30 ct/kWh` von 1.1.2020 bis 31.12.2026 und `32 ct/kWh` ab 1.1.2027 (ohne „Gültig bis“ gilt der Preis bis zum nächsten Eintrag).
 * **Heizöl** (`level`): Preis pro **Tankung**. Der Preis wird mit dem Restbestand im Tank zum gewichteten Durchschnitt gemischt (Beispiel: 500 L Rest zu 1,00 € + 500 L neu zu 1,20 € → 1,10 €/L). Die Menge kann leer bleiben – sie wird aus dem Anstieg des Füllstands erkannt, erkannte Befüllungen werden im Popup zum Übernehmen angeboten. Teilbefüllungen sind damit kein Problem.
 * Zeiträume ohne hinterlegten Preis zeigen keine Kosten (bei Heizöl gilt vor der ersten Tankung deren Preis als Schätzung).
-* Die Preise werden über Home Assistant als **Benutzerdaten** gespeichert (`frontend/set_user_data`) – sie liegen also pro Benutzer, nicht im Dashboard. Mit einem anderen Benutzer (z. B. Wandtablet) müssen die Preise dort noch einmal eingegeben werden. Die Währung lässt sich mit `currency: EUR` ändern.
+* Die Preise werden von der Integration **zentral je Entität** gespeichert (`.storage/verbrauchshistorie.prices`) und gelten für alle Benutzer und Geräte. Früher lokal (pro Benutzer) gespeicherte Preise werden beim ersten Öffnen automatisch übernommen. Ohne eingerichtete Integration fällt die Karte auf Benutzerdaten zurück (nur pro Benutzer, mit Hinweis im Popup). Die Währung lässt sich mit `currency: EUR` ändern.
 
 | Option | Standard | Beschreibung |
 |---|---|---|
