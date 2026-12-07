@@ -31,7 +31,7 @@ const I18N = {
     base_fee: "Grundgebühr (optional)", per_month: "pro Monat", per_year: "pro Jahr", base_word: "Grundgebühr", base_hint: "Die Grundgebühr wird tageweise auf die Kosten umgelegt.",
     fc_title: "Hochrechnung Abrechnungsjahr", fc_until: "bis", fc_cons: "Verbrauch", fc_cost: "Kosten", fc_advance: "Abschlag", fc_back: "Nachzahlung", fc_credit: "Guthaben",
     fc_seasonal: "nach Vorjahresverlauf", fc_linear: "linear aus dem bisherigen Verbrauch", fc_since: "Abrechnungsjahr ab",
-    range_title: "Reichweite", range_days: "Tage", range_until: "bis etwa", range_tank: "Tank", range_reorder: "Bald nachbestellen", range_empty: "Tank leer", range_far: "mehr als 3 Jahre",
+    range_title: "Reichweite", range_days: "Tage", range_until: "bis etwa", range_about: "ca.", range_reach: "Tank reicht bis", range_tank: "Tank", range_reorder: "Bald nachbestellen", range_empty: "Tank leer", range_far: "mehr als 3 Jahre",
     range_seasonal: "nach Verbrauch im Vorjahr", range_recent: "nach dem Verbrauch der letzten Wochen", range_of: "von",
     f_advance: "Abschlag pro Monat (optional)", advance_hint: "Für den Vergleich mit der Hochrechnung (Nachzahlung / Guthaben).",
     f_billing_month: "Abrechnungsjahr beginnt im Monat (1–12)", f_tank_size: "Tankgröße (optional)", f_reorder_days: "Nachbestellen ab (Tage Reichweite)",
@@ -64,7 +64,7 @@ const I18N = {
     base_fee: "Base fee (optional)", per_month: "per month", per_year: "per year", base_word: "base fee", base_hint: "The base fee is spread over the days and added to the costs.",
     fc_title: "Billing year forecast", fc_until: "until", fc_cons: "Consumption", fc_cost: "Cost", fc_advance: "Advance payment", fc_back: "Back payment", fc_credit: "Credit",
     fc_seasonal: "based on last year's pattern", fc_linear: "linear from consumption so far", fc_since: "Billing year from",
-    range_title: "Range", range_days: "days", range_until: "until about", range_tank: "Tank", range_reorder: "Order soon", range_empty: "Tank empty", range_far: "more than 3 years",
+    range_title: "Range", range_days: "days", range_until: "until about", range_about: "about", range_reach: "Tank lasts until", range_tank: "Tank", range_reorder: "Order soon", range_empty: "Tank empty", range_far: "more than 3 years",
     range_seasonal: "based on last year's consumption", range_recent: "based on recent weeks", range_of: "of",
     f_advance: "Advance payment per month (optional)", advance_hint: "Used to compare with the forecast (back payment / credit).",
     f_billing_month: "Billing year starts in month (1–12)", f_tank_size: "Tank size (optional)", f_reorder_days: "Reorder at (days of range)",
@@ -825,10 +825,9 @@ class VerbrauchshistorieCard extends HTMLElement {
       if (!rf) return "";
       const soon = rf.days != null && rf.days < (Number(c.reorder_days) || 45);
       const tank = Number(c.tank_size) > 0 ? `<div class="fl"><span>${t.range_tank}</span><b>${Math.round((level / Number(c.tank_size)) * 100)} % (${this._fmt(level)} ${t.range_of} ${this._fmt(Number(c.tank_size))} ${unit})</b></div>` : "";
-      const main = rf.method === "empty" ? t.range_empty : rf.days == null ? t.range_far : `ca. ${rf.days.toLocaleString(this._lang)} ${t.range_days}`;
+      const main = rf.method === "empty" ? t.range_empty : rf.days == null || !rf.date ? t.range_far : `${t.range_about} ${dfmt(rf.date)}`;
       return `<div class="fc${soon ? " warn" : ""}"><div class="fh">${t.range_title}</div>
-        <div class="fl"><span>${t.range_title}</span><b>${main}</b></div>
-        ${rf.date ? `<div class="fl"><span>${t.range_until}</span><b>${dfmt(rf.date)}</b></div>` : ""}
+        <div class="fl"><span>${t.range_reach}</span><b>${main}</b></div>
         ${tank}
         ${soon ? `<div class="fl"><b class="bad">⚠ ${t.range_reorder}</b></div>` : ""}
         ${rf.method !== "empty" ? `<div class="fs">${rf.method === "seasonal" ? t.range_seasonal : t.range_recent}</div>` : ""}</div>`;
