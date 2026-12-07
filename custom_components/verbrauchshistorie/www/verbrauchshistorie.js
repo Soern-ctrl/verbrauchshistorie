@@ -8,7 +8,7 @@
  *   energy – Zählerstand (kWh/Wh, total_increasing): Verbrauch = Differenz
  */
 
-const VERSION = "0.1.4";
+const VERSION = "0.1.5";
 const PRICE_KEY = "verbrauchshistorie_prices";
 
 const I18N = {
