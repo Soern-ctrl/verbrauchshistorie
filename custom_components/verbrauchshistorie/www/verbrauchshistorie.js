@@ -8,7 +8,7 @@
  *   energy – Zählerstand (kWh/Wh, total_increasing): Verbrauch = Differenz
  */
 
-const VERSION = "0.1.8";
+const VERSION = "0.2.0";
 const PRICE_KEY = "verbrauchshistorie_prices";
 
 const I18N = {
@@ -29,6 +29,12 @@ const I18N = {
     add: "+ Entität hinzufügen", remove: "Entfernen", f_default_period: "Startansicht",
     user_only: "Die Integration „Verbrauchshistorie“ ist nicht eingerichtet – Preise werden nur für diesen Benutzer gespeichert.",
     base_fee: "Grundgebühr (optional)", per_month: "pro Monat", per_year: "pro Jahr", base_word: "Grundgebühr", base_hint: "Die Grundgebühr wird tageweise auf die Kosten umgelegt.",
+    fc_title: "Hochrechnung Abrechnungsjahr", fc_until: "bis", fc_cons: "Verbrauch", fc_cost: "Kosten", fc_advance: "Abschlag", fc_back: "Nachzahlung", fc_credit: "Guthaben",
+    fc_seasonal: "nach Vorjahresverlauf", fc_linear: "linear aus dem bisherigen Verbrauch", fc_since: "Abrechnungsjahr ab",
+    range_title: "Reichweite", range_days: "Tage", range_until: "bis etwa", range_tank: "Tank", range_reorder: "Bald nachbestellen", range_empty: "Tank leer", range_far: "mehr als 3 Jahre",
+    range_seasonal: "nach Verbrauch im Vorjahr", range_recent: "nach dem Verbrauch der letzten Wochen", range_of: "von",
+    f_advance: "Abschlag pro Monat (optional)", advance_hint: "Für den Vergleich mit der Hochrechnung (Nachzahlung / Guthaben).",
+    f_billing_month: "Abrechnungsjahr beginnt im Monat (1–12)", f_tank_size: "Tankgröße (optional)", f_reorder_days: "Nachbestellen ab (Tage Reichweite)",
     live_now: "Aktuell", live_meter: "Zählerstand", live_level: "Füllstand", save_failed: "Speichern fehlgeschlagen",
     f_power_entity: "Leistung (aktuell, optional)", f_meter_entity: "Zählerstand-Sensor (optional)",
     edit: "Bearbeiten", dlg_save: "Speichern", cancel: "Abbrechen", edit_price: "Preis bearbeiten",
@@ -56,6 +62,12 @@ const I18N = {
     add: "+ Add entity", remove: "Remove", f_default_period: "Start view",
     user_only: "The \"Verbrauchshistorie\" integration is not set up – prices are stored for this user only.",
     base_fee: "Base fee (optional)", per_month: "per month", per_year: "per year", base_word: "base fee", base_hint: "The base fee is spread over the days and added to the costs.",
+    fc_title: "Billing year forecast", fc_until: "until", fc_cons: "Consumption", fc_cost: "Cost", fc_advance: "Advance payment", fc_back: "Back payment", fc_credit: "Credit",
+    fc_seasonal: "based on last year's pattern", fc_linear: "linear from consumption so far", fc_since: "Billing year from",
+    range_title: "Range", range_days: "days", range_until: "until about", range_tank: "Tank", range_reorder: "Order soon", range_empty: "Tank empty", range_far: "more than 3 years",
+    range_seasonal: "based on last year's consumption", range_recent: "based on recent weeks", range_of: "of",
+    f_advance: "Advance payment per month (optional)", advance_hint: "Used to compare with the forecast (back payment / credit).",
+    f_billing_month: "Billing year starts in month (1–12)", f_tank_size: "Tank size (optional)", f_reorder_days: "Reorder at (days of range)",
     live_now: "Now", live_meter: "Meter reading", live_level: "Level", save_failed: "Saving failed",
     f_power_entity: "Power (current, optional)", f_meter_entity: "Meter reading sensor (optional)",
     edit: "Edit", dlg_save: "Save", cancel: "Cancel", edit_price: "Edit price",
@@ -246,6 +258,101 @@ function baseFeeEvents(events, entries, now = Date.now()) {
   return out;
 }
 
+const yearShift = (ms, n) => { const d = new Date(ms); return new Date(d.getFullYear() + n, d.getMonth(), d.getDate(), d.getHours(), d.getMinutes()).getTime(); };
+const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
+const sumEv = (arr, a, b) => { let s = 0; for (const e of arr) if (e.t >= a && e.t < b) s += e.v; return s; };
+
+/** Beginn des laufenden Abrechnungsjahres (Monat 1-12). */
+function billingStart(now, month) {
+  const y = new Date(now).getFullYear();
+  const s = new Date(y, (month || 1) - 1, 1).getTime();
+  return s <= now ? s : new Date(y - 1, (month || 1) - 1, 1).getTime();
+}
+
+/** Preiseintrag, der an einem Tag gilt (vor dem ersten Eintrag: der erste). */
+function entryAt(entries, ms) {
+  const es = entries.map((e) => ({ e, f: dayMs(e.from), t: e.to ? dayMs(e.to) + 86400000 : Infinity })).sort((a, b) => a.f - b.f);
+  let hit = null;
+  for (const x of es) if (x.f <= ms && ms < x.t) hit = x.e;
+  if (!hit && es.length && ms < es[0].f) hit = es[0].e;
+  return hit;
+}
+
+/** Hochrechnung bis zum Ende des Abrechnungsjahres (Verbrauch, Kosten, Abschlag-Vergleich). */
+function forecastYear(events, entries, now, billingMonth) {
+  if (!events.length) return null;
+  const DAY = 86400000;
+  const S = billingStart(now, billingMonth), E = yearShift(S, 1), P = yearShift(S, -1), nowPrev = yearShift(now, -1);
+  const today0 = bucketStart(now, "day"), t = new Date(today0);
+  const tomorrow0 = new Date(t.getFullYear(), t.getMonth(), t.getDate() + 1).getTime();
+  let t0 = Infinity;
+  for (const e of events) if (e.t < t0) t0 = e.t;
+  const ytdCons = sumEv(events, S, now + 1);
+  const elapsed = (now - Math.max(S, t0)) / DAY;
+  let future, method, missingBase = 0;
+  if (t0 <= P + 30 * DAY) {
+    const priorYtd = sumEv(events, P, nowPrev);
+    const factor = priorYtd > 0 ? clamp(ytdCons / priorYtd, 0.5, 1.5) : 1;
+    future = events.filter((e) => e.t >= nowPrev && e.t < S).map((e) => ({ t: yearShift(e.t, 1), v: e.v * factor }));
+    method = "seasonal";
+  } else if (elapsed >= 7) {
+    const daily = ytdCons / elapsed;
+    future = [{ t: now, v: (daily * (tomorrow0 - now)) / DAY }];
+    for (let d = tomorrow0; d < E; d = new Date(new Date(d).getFullYear(), new Date(d).getMonth(), new Date(d).getDate() + 1).getTime()) future.push({ t: d + 43200000, v: daily });
+    method = "linear";
+    // Beginnen die Daten erst nach dem Start des Abrechnungsjahres: fehlende Tage mit dem Tagesschnitt auffüllen
+    const firstDay = bucketStart(t0, "day");
+    for (let d = bucketStart(S, "day"); d < firstDay; d = new Date(new Date(d).getFullYear(), new Date(d).getMonth(), new Date(d).getDate() + 1).getTime()) future.push({ t: d + 43200000, v: daily });
+    if (firstDay > S && entries.length) missingBase = sumEv(baseFeeEvents([{ t: S, v: 0 }], entries, firstDay - 1), 0, Infinity);
+  } else return null;
+  const foreCons = ytdCons + sumEv(future, 0, Infinity);
+  let foreCost = null, advance = null, diff = null;
+  if (entries.length) {
+    const past = [...costEventsRange(events, entries), ...baseFeeEvents(events, entries, now)];
+    const ytdCost = sumEv(past, S, now + 1);
+    const futCost = sumEv(costEventsRange(future, entries), 0, Infinity);
+    const baseRest = sumEv(baseFeeEvents([{ t: tomorrow0, v: 0 }], entries, E - 1), 0, Infinity);
+    foreCost = ytdCost + futCost + baseRest + missingBase;
+    const cur = entryAt(entries, today0);
+    if (cur && Number(cur.advance) > 0) { advance = Number(cur.advance); diff = foreCost - advance * 12; }
+  }
+  return { S, E, method, ytdCons, foreCons, foreCost, advance, diff };
+}
+
+/** Reichweite eines Tanks: saisonal nach Vorjahr, sonst nach dem Verbrauch der letzten Wochen. */
+function rangeForecast(events, dataStart, level, now = Date.now()) {
+  const DAY = 86400000;
+  if (!(level > 0)) return { days: 0, date: now, method: "empty" };
+  const recent30 = sumEv(events, now - 30 * DAY, now);
+  if (dataStart <= now - 330 * DAY) {
+    const daily = new Map();
+    for (const e of events) { const k = bucketStart(e.t, "day"); daily.set(k, (daily.get(k) || 0) + e.v); }
+    const prevNow = yearShift(now, -1);
+    const prev30 = sumEv(events, prevNow - 30 * DAY, prevNow);
+    const factor = prev30 > 0 ? clamp(recent30 / prev30, 0.5, 1.5) : 1;
+    const today = new Date(now);
+    let cum = 0;
+    for (let i = 0; i < 1095; i++) {
+      const d = new Date(today.getFullYear(), today.getMonth(), today.getDate() + i);
+      let p = new Date(d.getFullYear() - 1, d.getMonth(), d.getDate());
+      while (p.getTime() > now) p = new Date(p.getFullYear() - 1, p.getMonth(), p.getDate());
+      let sum = 0;
+      for (let k = -3; k <= 3; k++) sum += daily.get(new Date(p.getFullYear(), p.getMonth(), p.getDate() + k).getTime()) || 0;
+      cum += (sum / 7) * factor;
+      if (cum >= level) return { days: i, date: d.getTime(), method: "seasonal" };
+    }
+    return { days: null, date: null, method: "seasonal" };
+  }
+  if (dataStart <= now - 7 * DAY) {
+    const w = Math.min(30, (now - dataStart) / DAY);
+    const avg = sumEv(events, now - w * DAY, now) / w;
+    if (avg < 1e-6) return { days: null, date: null, method: "recent" };
+    const days = level / avg;
+    return { days: Math.round(days), date: now + days * DAY, method: "recent" };
+  }
+  return null;
+}
+
 /** Kosten-Ereignisse für Tankfüllstände: gewichteter Durchschnittspreis aus Restbestand + Tankung. */
 function costEventsLevel(events, levels, entries) {
   if (!entries.length) return [];
@@ -348,13 +455,13 @@ class VerbrauchshistorieCard extends HTMLElement {
 
   setConfig(config) {
     if (!config || (!config.entity && !config.entities?.length)) throw new Error("entity oder entities fehlt / entity or entities is required");
-    const { entities, entity, name, mode, unit, decimals, min_drop, ...base } = config;
+    const { entities, entity, name, mode, unit, decimals, min_drop, billing_month, tank_size, reorder_days, ...base } = config;
     const defaults = { mode: "power", decimals: 0, history_years: 3, min_drop: 0 };
-    const list = entities?.length ? entities : [{ entity, name, mode, unit, decimals, min_drop }];
+    const list = entities?.length ? entities : [{ entity, name, mode, unit, decimals, min_drop, billing_month, tank_size, reorder_days }];
     this._items = list.map((e) => {
       const item = typeof e === "string" ? { entity: e } : { ...e };
       // gemeinsame Optionen der Karte dienen als Vorgabe für jeden Eintrag
-      for (const k of ["mode", "unit", "decimals", "min_drop"]) if (item[k] === undefined && config[k] !== undefined) item[k] = config[k];
+      for (const k of ["mode", "unit", "decimals", "min_drop", "billing_month", "tank_size", "reorder_days"]) if (item[k] === undefined && config[k] !== undefined) item[k] = config[k];
       Object.keys(item).forEach((k) => item[k] === undefined && delete item[k]);
       return { ...defaults, ...base, ...item };
     });
@@ -446,7 +553,7 @@ class VerbrauchshistorieCard extends HTMLElement {
     const last = list[0];
     const rows = list.length ? list.map((e, i) => `<div class="it${e.id === prefill.id ? " editing" : ""}">
         <div><b>${level ? `${t.refill} ${dfmt(e.from)}` : `${dfmt(e.from)} – ${e.to ? dfmt(e.to) : t.open_end}`}</b>
-        <div class="s">${level && e.amount ? `${this._fmt(Number(e.amount))} ${unit} · ` : ""}${e.price.toLocaleString(this._lang, { maximumFractionDigits: 3 })} ct / ${unit}${e.base > 0 ? ` · ${this._money(Number(e.base))} ${e.base_period === "year" ? t.per_year : t.per_month} ${t.base_word}` : ""}</div></div>
+        <div class="s">${level && e.amount ? `${this._fmt(Number(e.amount))} ${unit} · ` : ""}${e.price.toLocaleString(this._lang, { maximumFractionDigits: 3 })} ct / ${unit}${e.advance > 0 ? ` · ${t.fc_advance} ${this._money(Number(e.advance))} ${t.per_month}` : ""}${e.base > 0 ? ` · ${this._money(Number(e.base))} ${e.base_period === "year" ? t.per_year : t.per_month} ${t.base_word}` : ""}</div></div>
         <div class="ac"><button class="x" data-edit="${esc(e.id)}" title="${t.edit}">✎</button><button class="x" data-del="${esc(e.id)}" title="${t.del}">✕</button></div></div>`).join("") : `<div class="s">${t.none_yet}</div>`;
     this._dlg.shadowRoot.innerHTML = `
       <style>
@@ -488,6 +595,9 @@ class VerbrauchshistorieCard extends HTMLElement {
           <select id="f_base_p"><option value="month"${(prefill.base_period ?? last?.base_period) === "year" ? "" : " selected"}>${t.per_month}</option><option value="year"${(prefill.base_period ?? last?.base_period) === "year" ? " selected" : ""}>${t.per_year}</option></select>
         </div>
         <div class="s" style="margin-top:4px">${t.base_hint}</div>
+        ${level ? "" : `<label>${t.f_advance}</label>
+        <input type="number" id="f_adv" min="0" step="0.01" inputmode="decimal" placeholder="€" value="${prefill.advance ?? (last && last.advance ? last.advance : "")}">
+        <div class="s" style="margin-top:4px">${t.advance_hint}</div>`}
         <div class="err" id="err"></div>
         <button class="add" data-add>${prefill.id ? t.dlg_save : t.dlg_add}</button>
         ${prefill.id ? `<button class="ghost" data-cancel>${t.cancel}</button>` : ""}
@@ -503,7 +613,7 @@ class VerbrauchshistorieCard extends HTMLElement {
     }));
     root.querySelectorAll("[data-edit]").forEach((b) => (b.onclick = () => {
       const e = this._entries().find((x) => x.id === b.dataset.edit);
-      if (e) this._drawDialog({ id: e.id, from: e.from, to: e.to || "", amount: e.amount || "", price: e.price, base: e.base || "", base_period: e.base_period || "month" });
+      if (e) this._drawDialog({ id: e.id, from: e.from, to: e.to || "", amount: e.amount || "", price: e.price, base: e.base || "", base_period: e.base_period || "month", advance: e.advance || "" });
     }));
     root.querySelector("[data-cancel]")?.addEventListener("click", () => this._drawDialog());
     root.querySelectorAll("[data-fill]").forEach((b) => (b.onclick = () => {
@@ -520,6 +630,7 @@ class VerbrauchshistorieCard extends HTMLElement {
         else { const to = root.getElementById("f_to").value; if (to) entry.to = to; }
         const base = parseFloat(String(root.getElementById("f_base").value).replace(",", "."));
         if (base > 0) { entry.base = base; entry.base_period = root.getElementById("f_base_p").value; }
+        if (!level) { const adv = parseFloat(String(root.getElementById("f_adv").value).replace(",", ".")); if (adv > 0) entry.advance = adv; }
         this._prices[this._dlgEntity] = prefill.id ? this._entries().map((x) => (x.id === prefill.id ? entry : x)) : [...this._entries(), entry];
         await this._savePrices(this._dlgEntity); this._drawDialog(); this._render();
       } catch (e) {
@@ -700,6 +811,42 @@ class VerbrauchshistorieCard extends HTMLElement {
     });
   }
 
+  /** Hochrechnung (Strom/Gas) bzw. Reichweite (Füllstand) als Box unter den Live-Kacheln. */
+  _forecastHtml() {
+    if (this._state !== "ready" || !this._events) return "";
+    const c = this._config, t = this._t, unit = esc(this._unit);
+    const dfmt = (ms) => new Date(ms).toLocaleDateString(this._lang);
+    if (c.mode === "level") {
+      const st = this._hass?.states?.[c.entity];
+      const level = parseFloat(st?.state);
+      if (!Number.isFinite(level)) return "";
+      const ds = (this._levels && this._levels[0] ? this._levels[0].t : null) ?? (this._events[0] ? this._events[0].t : Date.now());
+      const rf = rangeForecast(this._events, ds, level);
+      if (!rf) return "";
+      const soon = rf.days != null && rf.days < (Number(c.reorder_days) || 45);
+      const tank = Number(c.tank_size) > 0 ? `<div class="fl"><span>${t.range_tank}</span><b>${Math.round((level / Number(c.tank_size)) * 100)} % (${this._fmt(level)} ${t.range_of} ${this._fmt(Number(c.tank_size))} ${unit})</b></div>` : "";
+      const main = rf.method === "empty" ? t.range_empty : rf.days == null ? t.range_far : `ca. ${rf.days.toLocaleString(this._lang)} ${t.range_days}`;
+      return `<div class="fc${soon ? " warn" : ""}"><div class="fh">${t.range_title}</div>
+        <div class="fl"><span>${t.range_title}</span><b>${main}</b></div>
+        ${rf.date ? `<div class="fl"><span>${t.range_until}</span><b>${dfmt(rf.date)}</b></div>` : ""}
+        ${tank}
+        ${soon ? `<div class="fl"><b class="bad">⚠ ${t.range_reorder}</b></div>` : ""}
+        ${rf.method !== "empty" ? `<div class="fs">${rf.method === "seasonal" ? t.range_seasonal : t.range_recent}</div>` : ""}</div>`;
+    }
+    const f = forecastYear(this._events, this._entries(), Date.now(), Number(c.billing_month) || 1);
+    if (!f) return "";
+    let adv = "";
+    if (f.advance != null && f.diff != null) {
+      const back = f.diff > 0;
+      adv = `<div class="fl"><span>${t.fc_advance} ${this._money(f.advance)} ${t.per_month}</span><b class="${back ? "bad" : "good"}">${back ? t.fc_back : t.fc_credit} ≈ ${this._money(Math.abs(f.diff))}</b></div>`;
+    }
+    return `<div class="fc"><div class="fh">${t.fc_title} (${t.fc_until} ${dfmt(f.E - 1)})</div>
+      <div class="fl"><span>${t.fc_cons}</span><b>≈ ${this._fmt(f.foreCons)} ${unit}</b></div>
+      ${f.foreCost != null ? `<div class="fl"><span>${t.fc_cost}</span><b>≈ ${this._money(f.foreCost)}</b></div>` : ""}
+      ${adv}
+      <div class="fs">${f.method === "seasonal" ? t.fc_seasonal : t.fc_linear} · ${t.fc_since} ${dfmt(f.S)}</div></div>`;
+  }
+
   _costHtml(c) { return c != null && c > 0 ? `<small>${this._money(c)}</small>` : ""; }
 
   _chip(pct) {
@@ -802,6 +949,12 @@ class VerbrauchshistorieCard extends HTMLElement {
         .spark .l { fill:none; stroke:var(--primary-color,#03a9f4); stroke-width:1.5; opacity:.7; vector-effect:non-scaling-stroke; }
         .tl { font-size:.8em; color:var(--secondary-text-color); }
         .tv { font-size:1.3em; font-weight:600; margin-top:2px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+        .fc { margin-top:10px; border:1px solid var(--divider-color); border-radius:14px; padding:10px 12px; }
+        .fc.warn { border-color:var(--error-color,#db4437); }
+        .fh { font-size:.8em; color:var(--secondary-text-color); margin-bottom:4px; }
+        .fl { display:flex; justify-content:space-between; gap:10px; padding:2px 0; }
+        .fl span { color:var(--secondary-text-color); } .fl b { text-align:right; }
+        .fs { font-size:.75em; color:var(--secondary-text-color); margin-top:4px; opacity:.8; }
         .actions { display:flex; justify-content:flex-end; margin-top:10px; }
         .pbtn { display:inline-flex; align-items:center; gap:4px; border:1px solid var(--divider-color); background:transparent; color:var(--primary-text-color); font:inherit; font-size:.9em; border-radius:16px; padding:4px 12px; cursor:pointer; }
         .val { min-width:64px; text-align:right; font-weight:500; white-space:nowrap; }
@@ -813,6 +966,7 @@ class VerbrauchshistorieCard extends HTMLElement {
         <div class="actions"><button class="pbtn" data-prices><ha-icon icon="mdi:currency-eur" style="--mdc-icon-size:18px"></ha-icon>${this._entries().length ? `${t.prices} (${this._entries().length})` : t.set_price}</button></div>
         ${this._items.length > 1 ? `<div class="tags">${this._items.map((it, i) => `<button data-i="${i}" class="tag ${i === this._idx ? "on" : ""}">${esc(it.name || this._hass?.states?.[it.entity]?.attributes?.friendly_name || it.entity)}</button>`).join("")}</div>` : ""}
         <div class="live">${this._liveTiles().map((x, i) => `<div class="tile" data-entity="${esc(x.entity)}"><div class="spark" data-spark="${i}"></div><div class="tl">${esc(x.label)}</div><div class="tv" data-live="${i}"></div></div>`).join("")}</div>
+        ${this._forecastHtml()}
         <div class="top"><div style="flex:1"></div>${this._items.length === 1 && name ? `<span class="tag">${esc(name)}</span>` : ""}</div>
         ${body}
       </ha-card>`;
@@ -839,8 +993,8 @@ class VerbrauchshistorieCard extends HTMLElement {
 class VerbrauchshistorieCardEditor extends HTMLElement {
   setConfig(config) {
     const c = { ...config };
-    if (!c.entities) { c.entities = c.entity ? [{ entity: c.entity, mode: c.mode, name: c.name, unit: c.unit, decimals: c.decimals, min_drop: c.min_drop }] : []; }
-    for (const k of ["entity", "mode", "name", "unit", "decimals", "min_drop"]) delete c[k];
+    if (!c.entities) { c.entities = c.entity ? [{ entity: c.entity, mode: c.mode, name: c.name, unit: c.unit, decimals: c.decimals, min_drop: c.min_drop, billing_month: c.billing_month, tank_size: c.tank_size, reorder_days: c.reorder_days }] : []; }
+    for (const k of ["entity", "mode", "name", "unit", "decimals", "min_drop", "billing_month", "tank_size", "reorder_days"]) delete c[k];
     c.entities = c.entities.map((e) => { const o = typeof e === "string" ? { entity: e } : { ...e }; Object.keys(o).forEach((k) => o[k] === undefined && delete o[k]); return o; });
     this._config = c;
     this._draw();
@@ -880,6 +1034,9 @@ class VerbrauchshistorieCardEditor extends HTMLElement {
         { name: "unit", selector: { text: {} } },
         { name: "decimals", selector: { number: { min: 0, max: 3, mode: "box" } } },
         { name: "min_drop", selector: { number: { min: 0, step: 0.1, mode: "box" } } },
+        { name: "billing_month", selector: { number: { min: 1, max: 12, mode: "box" } } },
+        { name: "tank_size", selector: { number: { min: 0, step: 1, mode: "box" } } },
+        { name: "reorder_days", selector: { number: { min: 0, step: 1, mode: "box" } } },
       ];
       f.addEventListener("value-changed", (e) => {
         e.stopPropagation();
@@ -911,5 +1068,5 @@ window.customCards.push({
 console.info(`%c VERBRAUCHSHISTORIE %c ${VERSION} `, "background:#43a047;color:#fff", "");
 
 if (typeof globalThis !== "undefined" && globalThis.__VH_TEST) {
-  globalThis.__VH_TEST.fns = { baseFeeEvents, sparkPaths, costEventsRange, costEventsLevel, detectRefills, levelsFromStats, statsToEvents, statesToEvents, buildModel, bucketStart, isoWeek, aggregate };
+  globalThis.__VH_TEST.fns = { forecastYear, rangeForecast, baseFeeEvents, sparkPaths, costEventsRange, costEventsLevel, detectRefills, levelsFromStats, statsToEvents, statesToEvents, buildModel, bucketStart, isoWeek, aggregate };
 }

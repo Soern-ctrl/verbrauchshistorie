@@ -25,6 +25,7 @@ PRICE_ENTRY = vol.Schema(
         vol.Optional("amount"): vol.Any(None, vol.Coerce(float)),  # Tankung (Menge)
         vol.Optional("base"): vol.Any(None, vol.Coerce(float)),  # Grundgebühr in Währung pro Periode
         vol.Optional("base_period"): vol.Any(None, vol.In(["month", "year"])),
+        vol.Optional("advance"): vol.Any(None, vol.Coerce(float)),  # Abschlag pro Monat
     }
 )
 

@@ -95,8 +95,26 @@ Der Button **Preis anlegen** (danach „Preise (n)“) öffnet ein Popup mit den
 | `meter_entity` | – | Zähler-Sensor (kWh), wird als Kachel „Zählerstand“ angezeigt (bei `mode: power`) |
 | `power_entity` | – | Leistungs-Sensor (W), wird als Kachel „Aktuell“ angezeigt (bei `mode: energy`) |
 | `min_drop` | 0 | nur `level`: Abnahmen kleiner als dieser Wert zählen nicht (Rauschen) |
+| `billing_month` | 1 | Beginn des Abrechnungsjahres für die Hochrechnung |
+| `tank_size` | – | nur `level`: Tankgröße für Prozentanzeige/Reichweite |
+| `reorder_days` | 30 | nur `level`: Nachbestell-Hinweis bei kleinerer Reichweite |
 | `history_years` | 3 | Wie viele Jahre Statistik geladen werden |
 | `default_period` | `month` | `day`, `week`, `month`, `year` |
+
+## Hochrechnung & Abschlag (Strom, Gas, Wasser)
+
+In der Monats- und Jahresansicht zeigt die Karte eine **Hochrechnung bis zum Ende des Abrechnungsjahres** (Verbrauch und Kosten inkl. Grundgebühr). Gibt es Daten aus dem Vorjahr, wird dessen Verlauf für den Rest des Jahres übernommen und mit dem bisherigen Trend gewichtet (Winter/Sommer werden berücksichtigt), sonst wird linear aus dem bisherigen Durchschnitt hochgerechnet.
+
+Trägst du im Preis-Popup bei einem Eintrag deinen **Abschlag pro Monat** ein, vergleicht die Karte Abschlag × 12 mit den hochgerechneten Kosten und zeigt **Nachzahlung** oder **Guthaben**.
+
+* `billing_month: 1` – Monat, in dem dein Abrechnungsjahr beginnt (1–12, Standard Januar).
+
+## Heizöl-Reichweite
+
+Bei `mode: level` zeigt die Karte, **wie viele Tage der Tank noch reicht** und bis wann (Schätzung nach dem Verbrauch des Vorjahres bzw. der letzten Wochen).
+
+* `tank_size: 2400` – Tankgröße, zeigt zusätzlich den Füllstand in %.
+* `reorder_days: 30` – Hinweis „Bald nachbestellen“, wenn die Reichweite darunter fällt.
 
 ## Datenquelle / wichtig
 
