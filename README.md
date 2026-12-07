@@ -1,3 +1,5 @@
+<p align="center"><img src="images/icon.png" width="128" alt="Verbrauchshistorie"></p>
+
 # Verbrauchshistorie
 
 Dashboard-Karte mit Begleit-Integration für Home Assistant (HACS, Kategorie **Integration**): Verbrauch pro **Woche / Monat / Jahr** mit **Trend zum Vorjahr** – für Heizöl, Strom und alles Ähnliche.

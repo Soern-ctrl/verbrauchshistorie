@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0f766e"/>
+      <stop offset="1" stop-color="#0b3b4a"/>
+    </linearGradient>
+    <linearGradient id="bar" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="1" stop-color="#bfe9e4"/>
+    </linearGradient>
+    <linearGradient id="bolt" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#fde047"/>
+      <stop offset="1" stop-color="#f59e0b"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#bg)"/>
+  <!-- Balken: Verbrauch pro Monat -->
+  <rect x="84"  y="268" width="64" height="150" rx="16" fill="url(#bar)" opacity=".55"/>
+  <rect x="172" y="212" width="64" height="206" rx="16" fill="url(#bar)" opacity=".75"/>
+  <rect x="260" y="296" width="64" height="122" rx="16" fill="url(#bar)" opacity=".9"/>
+  <rect x="348" y="340" width="64" height="78"  rx="16" fill="url(#bar)"/>
+  <!-- Trendlinie nach unten -->
+  <path d="M96 170 L204 128 L292 176 L392 118" fill="none" stroke="#5eead4" stroke-width="14" stroke-linecap="round" stroke-linejoin="round" opacity="0"/>
+  <!-- Blitz (Strom) -->
+  <path d="M232 62 L150 190 H212 L190 282 L290 140 H226 L252 62 Z" fill="url(#bolt)" transform="translate(-20 -10) scale(0.95)"/>
+  <!-- Tropfen (Heizöl) -->
+  <path d="M386 78 C386 78 336 138 336 172 C336 200 358 220 386 220 C414 220 436 200 436 172 C436 138 386 78 386 78 Z" fill="#7dd3fc"/>
+  <path d="M366 176 C366 192 374 202 388 204" fill="none" stroke="#e0f2fe" stroke-width="9" stroke-linecap="round" opacity=".9"/>
+</svg>
