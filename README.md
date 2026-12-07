@@ -68,6 +68,8 @@ Im Karten-Editor kannst du Entitäten über „+ Entität hinzufügen“ ergänz
 * `mode: energy` → **Zählerstand** und optional **Aktuell**, wenn du `power_entity` angibst.
 * `mode: level` → **Füllstand**.
 
+Hinter der Kachel „Aktuell“ (und „Füllstand“) läuft als Grafik der Verlauf der letzten 24 Stunden. Ein Klick auf eine Kachel öffnet das Fenster der Entität (Verlauf, Einstellungen). Zählerstände bekommen keine Grafik, weil sie nur steigen.
+
 Hast du keinen Zähler-Sensor, legst du ihn aus der Leistung an: Einstellungen → Geräte & Dienste → Helfer → *Integral* (Riemann-Summe) mit dem Leistungs-Sensor als Quelle, Einheit *kWh*. Er zählt ab dem Anlegen mit, ein echter Zählerstand vom Stromzähler ist das nicht.
 
 ## Preise & Kosten

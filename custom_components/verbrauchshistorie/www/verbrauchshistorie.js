@@ -8,7 +8,7 @@
  *   energy – Zählerstand (kWh/Wh, total_increasing): Verbrauch = Differenz
  */
 
-const VERSION = "0.1.3";
+const VERSION = "0.1.4";
 const PRICE_KEY = "verbrauchshistorie_prices";
 
 const I18N = {
@@ -160,6 +160,33 @@ function levelsFromStates(states) {
     .filter((p) => Number.isFinite(p.x) && Number.isFinite(p.t)).sort((a, b) => a.t - b.t);
 }
 
+/** Verlaufspunkte [{t, x}] -> SVG-Pfade (viewBox 100x40) für die Hintergrundgrafik einer Kachel. */
+function sparkPaths(pts, t0, t1, zeroBase) {
+  const N = 96, W = 100, H = 40;
+  const inRange = pts.filter((p) => p.t <= t1);
+  if (inRange.length < 2) return null;
+  const vals = [];
+  let carry = null, j = 0;
+  for (let i = 0; i < N; i++) {
+    const a = t0 + ((t1 - t0) * i) / N, b = t0 + ((t1 - t0) * (i + 1)) / N;
+    while (j < inRange.length && inRange[j].t < a) { carry = inRange[j].x; j++; }
+    let sum = 0, n = 0, k = j;
+    while (k < inRange.length && inRange[k].t < b) { sum += inRange[k].x; n++; k++; }
+    if (n) { carry = sum / n; j = k; }
+    vals.push(carry);
+  }
+  const first = vals.findIndex((v) => v != null);
+  if (first < 0) return null;
+  const xs = vals.map((v, i) => (v == null ? null : [(i / (N - 1)) * W, v])).filter(Boolean);
+  let min = Math.min(...xs.map((p) => p[1])), max = Math.max(...xs.map((p) => p[1]));
+  if (zeroBase) min = Math.min(0, min);
+  if (max - min < 1e-9) { max += 1; min -= 0 ; }
+  const y = (v) => (H - 3 - ((v - min) / (max - min)) * (H - 8)).toFixed(2);
+  const line = xs.map((p, i) => `${i ? "L" : "M"}${p[0].toFixed(2)},${y(p[1])}`).join(" ");
+  const area = `${line} L${xs[xs.length - 1][0].toFixed(2)},${H} L${xs[0][0].toFixed(2)},${H} Z`;
+  return { line, area };
+}
+
 /** Erkennt Befüllungen: zusammenhängende Anstiege >= 5 % des Maximalstands. [{t, amount}] neueste zuerst */
 function detectRefills(levels) {
   if (levels.length < 2) return [];
@@ -284,6 +311,7 @@ class VerbrauchshistorieCard extends HTMLElement {
     this._fallback = false;
     this._loadedFor = null;
     this._prices = {};
+    this._spark = {};
   }
 
   static getConfigElement() { return document.createElement("verbrauchshistorie-card-editor"); }
@@ -482,11 +510,11 @@ class VerbrauchshistorieCard extends HTMLElement {
     this._updateLive(); // nur Kacheln aktualisieren, kein komplettes Neuzeichnen
     if (first) this._loadPrices();
     if (this._config && (first || this._loadedFor !== this._config.entity)) this._load();
-    if (!this._timer) this._timer = setInterval(() => this._load(true), 10 * 60 * 1000);
+    if (!this._timer) this._timer = setInterval(() => this._tick(), 10 * 60 * 1000);
   }
 
   disconnectedCallback() { clearInterval(this._timer); this._timer = null; } // Popup bleibt offen, auch wenn ein Pop-up die Karte kurz entfernt
-  connectedCallback() { if (this._config && !this._timer && this._hass) this._timer = setInterval(() => this._load(true), 10 * 60 * 1000); }
+  connectedCallback() { if (this._config && !this._timer && this._hass) this._timer = setInterval(() => this._tick(), 10 * 60 * 1000); }
 
   get _t() { const l = (this._hass?.language || "de").slice(0, 2); return I18N[l] || I18N.de; }
   get _lang() { return this._hass?.language || "de"; }
@@ -568,10 +596,10 @@ class VerbrauchshistorieCard extends HTMLElement {
     const c = this._config, t = this._t, out = [];
     if (c.mode === "power") {
       out.push({ label: t.live_now, entity: c.entity });
-      if (c.meter_entity) out.push({ label: t.live_meter, entity: c.meter_entity });
+      if (c.meter_entity) out.push({ label: t.live_meter, entity: c.meter_entity, meter: true });
     } else if (c.mode === "energy") {
       if (c.power_entity) out.push({ label: t.live_now, entity: c.power_entity });
-      out.push({ label: t.live_meter, entity: c.entity });
+      out.push({ label: t.live_meter, entity: c.entity, meter: true });
     } else {
       out.push({ label: t.live_level, entity: c.entity });
     }
@@ -584,6 +612,46 @@ class VerbrauchshistorieCard extends HTMLElement {
     try { if (typeof h.formatEntityState === "function") return h.formatEntityState(st); } catch (e) { /* Fallback unten */ }
     const n = parseFloat(st.state), u = st.attributes?.unit_of_measurement || "";
     return Number.isFinite(n) ? `${n.toLocaleString(this._lang, { maximumFractionDigits: 2 })} ${u}`.trim() : st.state;
+  }
+
+  _tick() { this._load(true); this._loadSparks(true); }
+
+  /** Verlauf (24 h) für die Kachel-Hintergrundgrafiken laden; Zähler (total) bekommen keine Grafik. */
+  async _loadSparks(force) {
+    if (!this._hass || !this._config) return;
+    const now = Date.now();
+    await Promise.all(this._liveTiles().map(async (tile) => {
+      const cur = this._spark[tile.entity];
+      if (!force && cur && now - cur.at < 5 * 60000) return;
+      this._spark[tile.entity] = { at: now, pts: cur ? cur.pts : null };
+      // Zählerstände steigen nur – dafür keine Grafik
+      const cls = this._hass.states?.[tile.entity]?.attributes?.state_class;
+      if (tile.meter || cls === "total_increasing" || cls === "total") { this._spark[tile.entity].pts = null; return; }
+      try {
+        const h = await this._hass.callWS({
+          type: "history/history_during_period",
+          start_time: new Date(now - 24 * 3600000).toISOString(),
+          end_time: new Date(now).toISOString(),
+          entity_ids: [tile.entity],
+          minimal_response: true, no_attributes: true, significant_changes_only: false,
+        });
+        this._spark[tile.entity].pts = levelsFromStates(h?.[tile.entity] || []);
+      } catch (e) { /* ohne Grafik weiter */ }
+    }));
+    this._drawSparks();
+  }
+
+  _drawSparks() {
+    const root = this.shadowRoot;
+    if (!root || !this._config) return;
+    const tiles = this._liveTiles(), now = Date.now();
+    root.querySelectorAll("[data-spark]").forEach((el) => {
+      const tile = tiles[Number(el.dataset.spark)];
+      const d = tile && this._spark[tile.entity];
+      const unit = this._hass?.states?.[tile?.entity]?.attributes?.unit_of_measurement;
+      const g = d && d.pts ? sparkPaths(d.pts, now - 24 * 3600000, now, unit === "W" || unit === "kW") : null;
+      el.innerHTML = g ? `<svg viewBox="0 0 100 40" preserveAspectRatio="none"><path class="a" d="${g.area}"/><path class="l" d="${g.line}"/></svg>` : "";
+    });
   }
 
   _updateLive() {
@@ -690,7 +758,12 @@ class VerbrauchshistorieCard extends HTMLElement {
         .val small { display:block; font-weight:400; font-size:.8em; color:var(--secondary-text-color); }
         .ver { margin-top:14px; text-align:center; font-size:.75em; color:var(--secondary-text-color); opacity:.6; }
         .live { display:flex; gap:10px; margin-top:14px; }
-        .tile { flex:1; min-width:0; border:1px solid var(--divider-color); border-radius:14px; padding:10px 12px; }
+        .tile { position:relative; overflow:hidden; cursor:pointer; flex:1; min-width:0; border:1px solid var(--divider-color); border-radius:14px; padding:10px 12px; }
+        .tile > .tl, .tile > .tv { position:relative; z-index:1; }
+        .spark { position:absolute; left:0; right:0; bottom:0; height:78%; pointer-events:none; }
+        .spark svg { width:100%; height:100%; display:block; }
+        .spark .a { fill:var(--primary-color,#03a9f4); opacity:.18; }
+        .spark .l { fill:none; stroke:var(--primary-color,#03a9f4); stroke-width:1.5; opacity:.7; vector-effect:non-scaling-stroke; }
         .tl { font-size:.8em; color:var(--secondary-text-color); }
         .tv { font-size:1.3em; font-weight:600; margin-top:2px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
         .actions { display:flex; justify-content:flex-end; margin-top:10px; }
@@ -703,7 +776,7 @@ class VerbrauchshistorieCard extends HTMLElement {
         <div class="seg">${["day", "week", "month", "year"].map((p) => `<button data-p="${p}" class="${p === this._period ? "on" : ""}">${t[p]}</button>`).join("")}</div>
         <div class="actions"><button class="pbtn" data-prices><ha-icon icon="mdi:currency-eur" style="--mdc-icon-size:18px"></ha-icon>${this._entries().length ? `${t.prices} (${this._entries().length})` : t.set_price}</button></div>
         ${this._items.length > 1 ? `<div class="tags">${this._items.map((it, i) => `<button data-i="${i}" class="tag ${i === this._idx ? "on" : ""}">${esc(it.name || this._hass?.states?.[it.entity]?.attributes?.friendly_name || it.entity)}</button>`).join("")}</div>` : ""}
-        <div class="live">${this._liveTiles().map((x, i) => `<div class="tile"><div class="tl">${esc(x.label)}</div><div class="tv" data-live="${i}"></div></div>`).join("")}</div>
+        <div class="live">${this._liveTiles().map((x, i) => `<div class="tile" data-entity="${esc(x.entity)}"><div class="spark" data-spark="${i}"></div><div class="tl">${esc(x.label)}</div><div class="tv" data-live="${i}"></div></div>`).join("")}</div>
         <div class="top"><div style="flex:1"></div>${this._items.length === 1 && name ? `<span class="tag">${esc(name)}</span>` : ""}</div>
         ${body}
       </ha-card>`;
@@ -715,6 +788,10 @@ class VerbrauchshistorieCard extends HTMLElement {
     this.shadowRoot.querySelectorAll(".seg button").forEach((b) =>
       b.addEventListener("click", () => { this._period = b.dataset.p; this._render(); }));
     this._updateLive();
+    this._drawSparks();
+    this._loadSparks();
+    this.shadowRoot.querySelectorAll(".tile").forEach((el) => el.addEventListener("click", () =>
+      this.dispatchEvent(new CustomEvent("hass-more-info", { detail: { entityId: el.dataset.entity }, bubbles: true, composed: true }))));
     this.shadowRoot.querySelector("[data-prices]").addEventListener("click", () => this._openDialog());
     this.shadowRoot.querySelectorAll("button.tag").forEach((b) =>
       b.addEventListener("click", () => this._select(Number(b.dataset.i))));
@@ -798,5 +875,5 @@ window.customCards.push({
 console.info(`%c VERBRAUCHSHISTORIE %c ${VERSION} `, "background:#43a047;color:#fff", "");
 
 if (typeof globalThis !== "undefined" && globalThis.__VH_TEST) {
-  globalThis.__VH_TEST.fns = { costEventsRange, costEventsLevel, detectRefills, levelsFromStats, statsToEvents, statesToEvents, buildModel, bucketStart, isoWeek, aggregate };
+  globalThis.__VH_TEST.fns = { sparkPaths, costEventsRange, costEventsLevel, detectRefills, levelsFromStats, statsToEvents, statesToEvents, buildModel, bucketStart, isoWeek, aggregate };
 }
