@@ -8,7 +8,7 @@
  *   energy – Zählerstand (kWh/Wh, total_increasing): Verbrauch = Differenz
  */
 
-const VERSION = "0.1.7";
+const VERSION = "0.1.8";
 const PRICE_KEY = "verbrauchshistorie_prices";
 
 const I18N = {
@@ -408,7 +408,7 @@ class VerbrauchshistorieCard extends HTMLElement {
     const m = this._costMemo;
     if (m && m.ev === this._events && m.en === en) return m.out;
     const out = this._config.mode === "level"
-      ? costEventsLevel(this._events, this._levels || [], en)
+      ? [...costEventsLevel(this._events, this._levels || [], en), ...baseFeeEvents(this._events, en)]
       : [...costEventsRange(this._events, en), ...baseFeeEvents(this._events, en)];
     this._costMemo = { ev: this._events, en, out };
     return out;
@@ -446,7 +446,7 @@ class VerbrauchshistorieCard extends HTMLElement {
     const last = list[0];
     const rows = list.length ? list.map((e, i) => `<div class="it${e.id === prefill.id ? " editing" : ""}">
         <div><b>${level ? `${t.refill} ${dfmt(e.from)}` : `${dfmt(e.from)} – ${e.to ? dfmt(e.to) : t.open_end}`}</b>
-        <div class="s">${level && e.amount ? `${this._fmt(Number(e.amount))} ${unit} · ` : ""}${e.price.toLocaleString(this._lang, { maximumFractionDigits: 3 })} ct / ${unit}${!level && e.base > 0 ? ` · ${this._money(Number(e.base))} ${e.base_period === "year" ? t.per_year : t.per_month} ${t.base_word}` : ""}</div></div>
+        <div class="s">${level && e.amount ? `${this._fmt(Number(e.amount))} ${unit} · ` : ""}${e.price.toLocaleString(this._lang, { maximumFractionDigits: 3 })} ct / ${unit}${e.base > 0 ? ` · ${this._money(Number(e.base))} ${e.base_period === "year" ? t.per_year : t.per_month} ${t.base_word}` : ""}</div></div>
         <div class="ac"><button class="x" data-edit="${esc(e.id)}" title="${t.edit}">✎</button><button class="x" data-del="${esc(e.id)}" title="${t.del}">✕</button></div></div>`).join("") : `<div class="s">${t.none_yet}</div>`;
     this._dlg.shadowRoot.innerHTML = `
       <style>
@@ -482,12 +482,12 @@ class VerbrauchshistorieCard extends HTMLElement {
         </div>
         <label>${t.price_in} ${unit}</label>
         <input type="number" id="f_price" min="0" step="0.01" inputmode="decimal" value="${prefill.price ?? (last ? last.price : "")}">
-        ${level ? "" : `<label>${t.base_fee}</label>
+        <label>${t.base_fee}</label>
         <div class="two">
           <input type="number" id="f_base" min="0" step="0.01" inputmode="decimal" placeholder="€" value="${prefill.base ?? (last && last.base ? last.base : "")}">
           <select id="f_base_p"><option value="month"${(prefill.base_period ?? last?.base_period) === "year" ? "" : " selected"}>${t.per_month}</option><option value="year"${(prefill.base_period ?? last?.base_period) === "year" ? " selected" : ""}>${t.per_year}</option></select>
         </div>
-        <div class="s" style="margin-top:4px">${t.base_hint}</div>`}
+        <div class="s" style="margin-top:4px">${t.base_hint}</div>
         <div class="err" id="err"></div>
         <button class="add" data-add>${prefill.id ? t.dlg_save : t.dlg_add}</button>
         ${prefill.id ? `<button class="ghost" data-cancel>${t.cancel}</button>` : ""}
@@ -517,11 +517,9 @@ class VerbrauchshistorieCard extends HTMLElement {
         if (!from || !Number.isFinite(price) || price < 0) { root.getElementById("err").textContent = t.bad_input; return; }
         const entry = { id: prefill.id || String(Date.now()), from, price };
         if (level) { const a = parseFloat(root.getElementById("f_amount").value); if (a > 0) entry.amount = a; }
-        else {
-          const to = root.getElementById("f_to").value; if (to) entry.to = to;
-          const base = parseFloat(String(root.getElementById("f_base").value).replace(",", "."));
-          if (base > 0) { entry.base = base; entry.base_period = root.getElementById("f_base_p").value; }
-        }
+        else { const to = root.getElementById("f_to").value; if (to) entry.to = to; }
+        const base = parseFloat(String(root.getElementById("f_base").value).replace(",", "."));
+        if (base > 0) { entry.base = base; entry.base_period = root.getElementById("f_base_p").value; }
         this._prices[this._dlgEntity] = prefill.id ? this._entries().map((x) => (x.id === prefill.id ? entry : x)) : [...this._entries(), entry];
         await this._savePrices(this._dlgEntity); this._drawDialog(); this._render();
       } catch (e) {
