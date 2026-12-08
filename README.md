@@ -97,7 +97,9 @@ Der Button **Preis anlegen** (danach „Preise (n)“) öffnet ein Popup mit den
 | `min_drop` | 0 | nur `level`: Abnahmen kleiner als dieser Wert zählen nicht (Rauschen) |
 | `billing_month` | 1 | Beginn des Abrechnungsjahres für die Hochrechnung |
 | `tank_size` | – | nur `level`: Tankgröße für Prozentanzeige/Reichweite |
-| `reorder_days` | 30 | nur `level`: Nachbestell-Hinweis bei kleinerer Reichweite |
+| `reorder_days` | 45 | nur `level`: Nachbestell-Hinweis bei kleinerer Reichweite |
+| `anomaly_factor` | 1.5 | Schwelle für „Ungewöhnlicher Verbrauch“ (Sensor) |
+| `sensors` | true | `false`: keine Sensoren für diese Entität |
 | `history_years` | 3 | Wie viele Jahre Statistik geladen werden |
 | `default_period` | `month` | `day`, `week`, `month`, `year` |
 
@@ -114,7 +116,29 @@ Trägst du im Preis-Popup bei einem Eintrag deinen **Abschlag pro Monat** ein, v
 Bei `mode: level` zeigt die Karte, **wie viele Tage der Tank noch reicht** und bis wann (Schätzung nach dem Verbrauch des Vorjahres bzw. der letzten Wochen).
 
 * `tank_size: 2400` – Tankgröße, zeigt zusätzlich den Füllstand in %.
-* `reorder_days: 30` – Hinweis „Bald nachbestellen“, wenn die Reichweite darunter fällt.
+* `reorder_days: 45` – Hinweis „Bald nachbestellen“, wenn die Reichweite darunter fällt.
+
+## Sensoren & Benachrichtigungen (ab 0.3.0)
+
+Für jede Entität, die einmal in einer Karte angezeigt wurde, legt die Integration automatisch Sensoren an (je Quelle ein Gerät „Verbrauchshistorie …“). Die Werte werden alle 30 Minuten aus den Langzeitstatistiken berechnet und stehen damit auch **ohne geöffnetes Dashboard** für Automationen bereit.
+
+| Quelle | Sensor | Inhalt |
+|---|---|---|
+| Heizöl (`level`) | Reichweite | Tage bis der Tank leer ist |
+| | Reicht bis | Datum (Device-Class `date`) |
+| | Tankfüllung | in % (nur mit `tank_size`) |
+| | Nachbestellen | **an**, wenn die Reichweite unter `reorder_days` liegt (Standard 45) |
+| Strom/Gas/Wasser | Hochrechnung Verbrauch / Kosten | bis zum Ende des Abrechnungsjahres |
+| | Nachzahlung/Guthaben | Hochrechnung minus Abschlag × 12 (positiv = Nachzahlung, negativ = Guthaben) |
+| | Grundlast | nächtlicher Standby-Verbrauch in W (Median der Nacht-Minima, 0–5 Uhr, der letzten 14 Tage); als Attribute `yearly_kwh` und `yearly_cost` |
+| | Ungewöhnlicher Verbrauch | **an**, wenn der Verbrauch heute bisher mehr als das 1,5-fache des Üblichen (Median der letzten 28 Tage zur gleichen Tageszeit) beträgt |
+
+Die Grundlast gibt es bei `mode: power` oder bei `mode: energy` mit `power_entity`. Voraussetzung sind wie bei der Karte Langzeitstatistiken (`state_class`).
+
+Zusätzliche Optionen pro Eintrag: `anomaly_factor` (Standard 1.5), `sensors: false` (keine Sensoren anlegen bzw. entfernen).
+Hinweis: Die Statistiken werden stündlich fortgeschrieben, die Sensoren hinken daher bis zu einer Stunde hinterher. Die Auffälligkeitsprüfung beginnt ab ca. 4 Uhr morgens.
+
+Beispiele für Benachrichtigungen (Heizöl nachbestellen, ungewöhnlicher Verbrauch) stehen in `examples/automations.yaml`.
 
 ## Datenquelle / wichtig
 

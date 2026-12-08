@@ -8,7 +8,7 @@
  *   energy – Zählerstand (kWh/Wh, total_increasing): Verbrauch = Differenz
  */
 
-const VERSION = "0.2.0";
+const VERSION = "0.3.0";
 const PRICE_KEY = "verbrauchshistorie_prices";
 
 const I18N = {
@@ -472,7 +472,21 @@ class VerbrauchshistorieCard extends HTMLElement {
     this._loadedFor = null;
     this._state = "idle";
     this._render();
-    if (this._hass) this._load();
+    if (this._hass) { this._load(); this._syncSensors(); }
+  }
+
+  /** Einstellungen an die Integration melden: daraus entstehen Sensoren (Reichweite, Hochrechnung, Grundlast ...). */
+  _syncSensors() {
+    const list = (this._items || []).filter((i) => i.entity).map((i) => ({
+      entity_id: i.entity, mode: i.mode, name: i.name ?? null, unit: i.unit ?? null, currency: i.currency ?? null,
+      power_entity: i.power_entity ?? null, min_drop: Number(i.min_drop) || 0, billing_month: Number(i.billing_month) || null,
+      tank_size: Number(i.tank_size) || null, reorder_days: Number(i.reorder_days) || null,
+      anomaly_factor: Number(i.anomaly_factor) || null, sensors: i.sensors === false ? false : null,
+    }));
+    const sig = JSON.stringify(list);
+    if (!list.length || sig === this._syncSig) return;
+    this._syncSig = sig;
+    this._hass.callWS({ type: "verbrauchshistorie/entities/set", entities: list }).catch(() => { this._syncSig = null; }); // Integration nicht eingerichtet: still ignorieren
   }
 
   /** Preise laden: bevorzugt zentral über die Integration (für alle Benutzer), sonst Benutzerdaten. */
@@ -655,7 +669,7 @@ class VerbrauchshistorieCard extends HTMLElement {
     const first = !this._hass;
     this._hass = hass;
     this._updateLive(); // nur Kacheln aktualisieren, kein komplettes Neuzeichnen
-    if (first) this._loadPrices();
+    if (first) { this._loadPrices(); this._syncSensors(); }
     if (this._config && (first || this._loadedFor !== this._config.entity)) this._load();
     if (!this._timer) this._timer = setInterval(() => this._tick(), 10 * 60 * 1000);
   }

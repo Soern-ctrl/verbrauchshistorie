@@ -1,0 +1,30 @@
+# Beispiele für Benachrichtigungen mit den Sensoren der Integration.
+# Die Entity-IDs hängen vom Namen deiner Quelle ab - bitte in Einstellungen > Geräte & Dienste > Verbrauchshistorie nachsehen.
+
+automation:
+  - alias: "Heizöl nachbestellen"
+    triggers:
+      - trigger: state
+        entity_id: binary_sensor.heizol_nachbestellen
+        to: "on"
+    actions:
+      - action: notify.notify          # z. B. notify.mobile_app_dein_handy
+        data:
+          title: "Heizöl nachbestellen"
+          message: >
+            Der Tank reicht noch {{ states('sensor.heizol_reichweite') }} Tage
+            (bis {{ states('sensor.heizol_reicht_bis') }}).
+
+  - alias: "Ungewöhnlicher Stromverbrauch"
+    triggers:
+      - trigger: state
+        entity_id: binary_sensor.strom_eg_ungewohnlicher_verbrauch
+        to: "on"
+        for: "01:00:00"                 # nur melden, wenn es anhält
+    actions:
+      - action: notify.notify
+        data:
+          title: "Ungewöhnlicher Verbrauch"
+          message: >
+            Heute bisher {{ state_attr('binary_sensor.strom_eg_ungewohnlicher_verbrauch', 'today_so_far') }} kWh,
+            üblich sind {{ state_attr('binary_sensor.strom_eg_ungewohnlicher_verbrauch', 'typical_so_far') }} kWh.
