@@ -138,10 +138,18 @@ async def ws_set_entities(hass: HomeAssistant, connection: websocket_api.ActiveC
     if domain is None:
         connection.send_error(msg["id"], "not_loaded", "Integration nicht geladen")
         return
+    async_apply_entities(hass, msg["entities"])
+    connection.send_result(msg["id"], {"count": len(domain["entities"])})
+
+
+@callback
+def async_apply_entities(hass: HomeAssistant, items: list[dict], *, force: bool = False) -> bool:
+    """Einstellungen je Entität übernehmen (Karte oder Optionen); Sensoren anlegen/entfernen."""
+    domain = hass.data[DOMAIN]
     changed = False
-    for item in msg["entities"]:
+    for item in items:
         eid = item["entity_id"]
-        if hass.states.get(eid) is None and eid not in domain["entities"]:
+        if not force and hass.states.get(eid) is None and eid not in domain["entities"]:
             continue  # unbekannte Entität (z. B. Tippfehler im Editor) nicht übernehmen
         cfg = {k: v for k, v in item.items() if k != "entity_id" and v is not None}
         cfg.setdefault("mode", "power")
@@ -154,8 +162,22 @@ async def ws_set_entities(hass: HomeAssistant, connection: websocket_api.ActiveC
         domain["entities"][eid] = cfg
         changed = True
     if changed:
-        domain["ent_store"].async_delay_save(lambda: domain["entities"], 1)
-        for sync in domain["syncs"]:
-            sync()
-        hass.async_create_task(domain["coordinator"].async_request_refresh())
-    connection.send_result(msg["id"], {"count": len(domain["entities"])})
+        _persist(hass, domain)
+    return changed
+
+
+@callback
+def async_remove_entity(hass: HomeAssistant, eid: str) -> None:
+    """Entität samt Sensoren entfernen."""
+    domain = hass.data[DOMAIN]
+    if eid in domain["entities"]:
+        _prune(hass, domain, eid)
+        domain["entities"].pop(eid)
+        _persist(hass, domain)
+
+
+def _persist(hass: HomeAssistant, domain: dict) -> None:
+    domain["ent_store"].async_delay_save(lambda: domain["entities"], 1)
+    for sync in domain["syncs"]:
+        sync()
+    hass.async_create_task(domain["coordinator"].async_request_refresh())

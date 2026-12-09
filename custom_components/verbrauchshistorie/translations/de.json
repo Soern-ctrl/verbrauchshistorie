@@ -1,6 +1,56 @@
 {
   "config": {
-    "step": { "user": { "title": "Verbrauchshistorie", "description": "Speichert Preise (Strom, Heizöl, …) zentral je Entität und stellt die Verbrauchshistorie-Karte bereit. Keine Einstellungen nötig." } },
-    "abort": { "single_instance_allowed": "Bereits eingerichtet." }
+    "step": {
+      "user": {
+        "title": "Verbrauchshistorie",
+        "description": "Speichert Preise (Strom, Heizöl, …) zentral je Entität, stellt die Verbrauchshistorie-Karte bereit und berechnet Sensoren. Entitäten fügst du danach über „Konfigurieren“ hinzu."
+      }
+    },
+    "abort": {
+      "single_instance_allowed": "Bereits eingerichtet."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Verbrauchshistorie",
+        "description": "Hier legst du Entitäten an, für die Sensoren (Reichweite, Hochrechnung, Grundlast, Auffälligkeiten) berechnet werden. Entitäten aus einer Karte werden automatisch ergänzt.",
+        "menu_options": {
+          "add": "Entität hinzufügen / ändern",
+          "remove": "Entität entfernen"
+        }
+      },
+      "add": {
+        "title": "Entität hinzufügen",
+        "description": "Bereits verfolgte Entitäten: {count}. Eine vorhandene Entität wird mit diesen Werten überschrieben.",
+        "data": {
+          "entity": "Entität",
+          "mode": "Art",
+          "name": "Name (optional)",
+          "unit": "Einheit (optional)",
+          "power_entity": "Leistungs-Sensor in W (nur bei Energie, für die Grundlast)",
+          "tank_size": "Tankgröße (nur Füllstand)",
+          "reorder_days": "Nachbestellen ab Reichweite in Tagen (Standard 45)",
+          "billing_month": "Abrechnungsjahr beginnt im Monat (1–12)",
+          "anomaly_factor": "Schwelle ungewöhnlicher Verbrauch (Standard 1,5)"
+        }
+      },
+      "remove": {
+        "title": "Entität entfernen",
+        "description": "Die Sensoren der gewählten Entitäten werden gelöscht. Taucht die Entität in einer Karte auf, wird sie beim Öffnen wieder angelegt, außer dort steht `sensors: false`.",
+        "data": {
+          "entities": "Entitäten"
+        }
+      }
+    }
+  },
+  "selector": {
+    "mode": {
+      "options": {
+        "power": "Leistung (W)",
+        "energy": "Zählerstand / Energie (kWh)",
+        "level": "Füllstand (Heizöl, Gas)"
+      }
+    }
   }
 }

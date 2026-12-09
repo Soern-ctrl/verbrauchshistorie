@@ -120,7 +120,9 @@ Bei `mode: level` zeigt die Karte, **wie viele Tage der Tank noch reicht** und b
 
 ## Sensoren & Benachrichtigungen (ab 0.3.0)
 
-Für jede Entität, die einmal in einer Karte angezeigt wurde, legt die Integration automatisch Sensoren an (je Quelle ein Gerät „Verbrauchshistorie …“). Die Werte werden alle 30 Minuten aus den Langzeitstatistiken berechnet und stehen damit auch **ohne geöffnetes Dashboard** für Automationen bereit.
+**Entitäten hinzufügen:** Einstellungen → Geräte & Dienste → Verbrauchshistorie → **Konfigurieren** → „Entität hinzufügen / ändern“ (Entität, Art, optional Tankgröße, `power_entity`, Abrechnungsmonat …). Dort lassen sich Entitäten auch wieder entfernen. Entitäten, die in einer Karte stehen, werden zusätzlich automatisch ergänzt.
+
+Für jede so erfasste Entität legt die Integration Sensoren an (je Quelle ein Gerät „Verbrauchshistorie …“). Die Werte werden alle 30 Minuten aus den Langzeitstatistiken berechnet und stehen damit auch **ohne geöffnetes Dashboard** für Automationen bereit.
 
 | Quelle | Sensor | Inhalt |
 |---|---|---|

@@ -1,6 +1,56 @@
 {
   "config": {
-    "step": { "user": { "title": "Verbrauchshistorie", "description": "Stores energy/oil prices centrally per entity and provides the Verbrauchshistorie card. No settings needed." } },
-    "abort": { "single_instance_allowed": "Already set up." }
+    "step": {
+      "user": {
+        "title": "Verbrauchshistorie",
+        "description": "Stores prices centrally per entity, provides the Verbrauchshistorie card and calculates sensors. Add entities afterwards via “Configure”."
+      }
+    },
+    "abort": {
+      "single_instance_allowed": "Already set up."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Verbrauchshistorie",
+        "description": "Add the entities for which sensors (range, forecast, base load, anomalies) are calculated. Entities used in a card are added automatically.",
+        "menu_options": {
+          "add": "Add / change entity",
+          "remove": "Remove entity"
+        }
+      },
+      "add": {
+        "title": "Add entity",
+        "description": "Tracked entities: {count}. An existing entity is overwritten with these values.",
+        "data": {
+          "entity": "Entity",
+          "mode": "Type",
+          "name": "Name (optional)",
+          "unit": "Unit (optional)",
+          "power_entity": "Power sensor in W (energy only, for base load)",
+          "tank_size": "Tank size (level only)",
+          "reorder_days": "Reorder below range in days (default 45)",
+          "billing_month": "Billing year starts in month (1–12)",
+          "anomaly_factor": "Unusual consumption threshold (default 1.5)"
+        }
+      },
+      "remove": {
+        "title": "Remove entity",
+        "description": "The sensors of the selected entities are deleted. If the entity is used in a card it is created again when the card opens, unless it has `sensors: false`.",
+        "data": {
+          "entities": "Entities"
+        }
+      }
+    }
+  },
+  "selector": {
+    "mode": {
+      "options": {
+        "power": "Power (W)",
+        "energy": "Meter / energy (kWh)",
+        "level": "Level (oil, gas)"
+      }
+    }
   }
 }
