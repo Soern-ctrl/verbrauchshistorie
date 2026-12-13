@@ -8,7 +8,7 @@
  *   energy – Zählerstand (kWh/Wh, total_increasing): Verbrauch = Differenz
  */
 
-const VERSION = "0.4.1";
+const VERSION = "0.4.2";
 const PRICE_KEY = "verbrauchshistorie_prices";
 
 const I18N = {
@@ -852,14 +852,22 @@ class VerbrauchshistorieCard extends HTMLElement {
       if (c.power_entity) out.push({ label: t.live_now, entity: c.power_entity });
       out.push({ label: t.live_meter, entity: c.entity, meter: true });
     } else {
-      out.push({ label: t.live_level, entity: c.entity });
+      const reserve = Math.max(0, Number(c.tank_reserve) || 0);
+      out.push({ label: reserve ? `${t.live_level} (${t.range_usable})` : t.live_level, entity: c.entity, reserve });
     }
     return out;
   }
 
-  _fmtState(id) {
+  _fmtState(id, reserve = 0) {
     const h = this._hass, st = h?.states?.[id];
     if (!st) return "–";
+    if (reserve > 0) { // nutzbarer Füllstand = Messwert minus nicht nutzbare Restmenge
+      const n = parseFloat(st.state);
+      if (Number.isFinite(n)) {
+        const d = Math.min(2, (String(st.state).split(".")[1] || "").length), u = st.attributes?.unit_of_measurement || "";
+        return `${Math.max(0, n - reserve).toLocaleString(this._lang, { minimumFractionDigits: d, maximumFractionDigits: d })} ${u}`.trim();
+      }
+    }
     try { if (typeof h.formatEntityState === "function") return h.formatEntityState(st); } catch (e) { /* Fallback unten */ }
     const n = parseFloat(st.state), u = st.attributes?.unit_of_measurement || "";
     return Number.isFinite(n) ? `${n.toLocaleString(this._lang, { maximumFractionDigits: 2 })} ${u}`.trim() : st.state;
@@ -911,7 +919,7 @@ class VerbrauchshistorieCard extends HTMLElement {
     const tiles = this._liveTiles();
     root.querySelectorAll("[data-live]").forEach((el) => {
       const tile = tiles[Number(el.dataset.live)];
-      if (tile) { const v = this._fmtState(tile.entity); if (el.textContent !== v) el.textContent = v; }
+      if (tile) { const v = this._fmtState(tile.entity, tile.reserve); if (el.textContent !== v) el.textContent = v; }
     });
   }
 
