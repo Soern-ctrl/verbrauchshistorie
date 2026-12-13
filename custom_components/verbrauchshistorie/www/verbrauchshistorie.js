@@ -8,7 +8,7 @@
  *   energy – Zählerstand (kWh/Wh, total_increasing): Verbrauch = Differenz
  */
 
-const VERSION = "0.4.3";
+const VERSION = "0.4.4";
 const PRICE_KEY = "verbrauchshistorie_prices";
 
 const I18N = {
@@ -1030,7 +1030,12 @@ class VerbrauchshistorieCard extends HTMLElement {
       const m = buildModel(this._events, this._period, Date.now(), this._costEvents());
       const unit = esc(this._unit);
       const curTitle = { day: t.cur_day, week: t.cur_week, month: t.cur_month, year: t.cur_year }[this._period];
-      const bar = (v) => `<div class="barwrap"><div class="bar" style="width:${Math.max(4, m.max ? (v / m.max) * 100 : 0)}%"></div></div>`;
+      // Balken je nach Trend zum Vorjahr eingefärbt, die Prozent stehen im Balken
+      const bar = (v, trend) => {
+        const cls = trend == null ? "t" : trend <= 0 ? "t good" : "t bad";
+        const txt = trend == null ? "–" : `${trend <= 0 ? "▼" : "▲"} ${Math.abs(trend)}%`;
+        return `<div class="barwrap"><div class="bar ${cls}" style="width:${Math.max(4, m.max ? (v / m.max) * 100 : 0)}%">${txt}</div></div>`;
+      };
 
       let head = "";
       if (m.headPct != null) {
@@ -1055,7 +1060,7 @@ class VerbrauchshistorieCard extends HTMLElement {
           lastYear = yr;
         }
         if (!grouped && lastYear === null) { rows += `<div class="list">`; lastYear = 0; }
-        rows += `<div class="row click${this._isOpen(r.key) ? " open" : ""}" data-key="${r.key}"><span class="lbl${this._period === 'day' ? ' wide' : ''}">${esc(this._label(r.key))}</span>${bar(r.value)}${this._chip(r.trend)}<span class="val">${this._fmt(r.value)} ${unit}${this._costHtml(r.cost)}</span></div>${this._isOpen(r.key) ? this._detailHtml(r.key) : ""}`;
+        rows += `<div class="row click${this._isOpen(r.key) ? " open" : ""}" data-key="${r.key}"><span class="lbl${this._period === 'day' ? ' wide' : ''}">${esc(this._label(r.key))}</span>${bar(r.value, r.trend)}<span class="val">${this._fmt(r.value)} ${unit}${this._costHtml(r.cost)}</span></div>${this._isOpen(r.key) ? this._detailHtml(r.key) : ""}`;
       }
       if (lastYear !== null) rows += `</div>`;
 
@@ -1095,6 +1100,9 @@ class VerbrauchshistorieCard extends HTMLElement {
         .barwrap { flex:1; min-width:0; }
         .bar { height:28px; border-radius:9px; background:var(--disabled-color,#9aa0ac); }
         .bar.cur { background:var(--secondary-background-color); }
+        .bar.t { display:flex; align-items:center; box-sizing:border-box; min-width:76px; padding:0 9px; white-space:nowrap; overflow:hidden; font-weight:600; font-size:.88em; color:var(--secondary-text-color); }
+        .bar.t.good { background:color-mix(in srgb, var(--success-color,#43a047) 38%, transparent); color:var(--success-color,#43a047); }
+        .bar.t.bad { background:color-mix(in srgb, var(--error-color,#db4437) 38%, transparent); color:var(--error-color,#db4437); }
         .chip { display:inline-flex; align-items:center; padding:2px 8px 2px 2px; border-radius:7px; font-weight:500; }
         .chip ha-icon { --mdc-icon-size:22px; }
         .chip.good { background:color-mix(in srgb, var(--success-color,#43a047) 25%, transparent); }
