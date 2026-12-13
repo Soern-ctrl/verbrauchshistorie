@@ -8,7 +8,7 @@
  *   energy – Zählerstand (kWh/Wh, total_increasing): Verbrauch = Differenz
  */
 
-const VERSION = "0.4.2";
+const VERSION = "0.4.3";
 const PRICE_KEY = "verbrauchshistorie_prices";
 
 const I18N = {
@@ -658,7 +658,9 @@ class VerbrauchshistorieCard extends HTMLElement {
         .s { color:var(--secondary-text-color,#666); font-size:.9em; }
         label { display:block; font-size:.85em; color:var(--secondary-text-color,#666); margin:10px 0 3px; }
         input, select { width:100%; box-sizing:border-box; padding:10px; font:inherit; border-radius:10px; border:1px solid var(--divider-color,#ccc); background:var(--secondary-background-color,#f4f4f4); color:inherit; }
-        .two { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+        .two { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:10px; }
+        .two > div { min-width:0; }
+        input[type=date] { min-width:0; max-width:100%; min-height:42px; -webkit-appearance:none; appearance:none; text-align:left; }
         button { font:inherit; cursor:pointer; color:inherit; }
         .ac { display:flex; gap:2px; flex:none; } .ver { margin-top:14px; text-align:center; font-size:.75em; color:var(--secondary-text-color,#666); opacity:.7; }
         .it.editing { border-color:var(--primary-color,#03a9f4); }
