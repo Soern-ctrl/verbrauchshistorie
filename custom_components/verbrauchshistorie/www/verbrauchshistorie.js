@@ -8,7 +8,7 @@
  *   energy – Zählerstand (kWh/Wh, total_increasing): Verbrauch = Differenz
  */
 
-const VERSION = "0.3.1";
+const VERSION = "0.4.0";
 const PRICE_KEY = "verbrauchshistorie_prices";
 
 const I18N = {
@@ -37,6 +37,7 @@ const I18N = {
     f_billing_month: "Abrechnungsjahr beginnt im Monat (1–12)", f_tank_size: "Tankgröße (optional)", f_reorder_days: "Nachbestellen ab (Tage Reichweite)",
     live_now: "Aktuell", live_meter: "Zählerstand", live_level: "Füllstand", save_failed: "Speichern fehlgeschlagen",
     f_power_entity: "Leistung (aktuell, optional)", f_meter_entity: "Zählerstand-Sensor (optional)",
+    det_then: "damals", det_now: "heute", det_cons: "Verbrauch", det_temp: "Ø Temperatur", det_hgt: "Heizgradtage", det_per_hgt: "je Heizgradtag", det_adj: "temperaturbereinigt", det_colder: "kälter", det_warmer: "wärmer", det_hint: "Tipp: Mit „temperature_entity“ (Außentemperatur-Sensor) siehst du hier die Temperaturen im Vergleich.", det_no_prev: "Kein Vergleichszeitraum im Vorjahr vorhanden.", det_note_cold: "Es war {d} °C kälter – das erklärt einen Teil des Mehrverbrauchs.", det_note_warm: "Es war {d} °C wärmer – das erklärt einen Teil des geringeren Verbrauchs.", det_note_same: "Die Temperatur war ähnlich.", f_temperature_entity: "Außentemperatur-Sensor (optional)",
     edit: "Bearbeiten", dlg_save: "Speichern", cancel: "Abbrechen", edit_price: "Preis bearbeiten",
     set_price: "Preis anlegen", prices: "Preise", valid_from: "Gültig ab", valid_to: "Gültig bis (optional)",
     price_in: "Preis in ct pro", amount: "Menge (optional)", dlg_add: "Hinzufügen", del: "Löschen", open_end: "offen",
@@ -68,6 +69,7 @@ const I18N = {
     range_seasonal: "based on last year's consumption", range_recent: "based on recent weeks", range_of: "of",
     f_advance: "Advance payment per month (optional)", advance_hint: "Used to compare with the forecast (back payment / credit).",
     f_billing_month: "Billing year starts in month (1–12)", f_tank_size: "Tank size (optional)", f_reorder_days: "Reorder at (days of range)",
+    det_then: "then", det_now: "now", det_cons: "Consumption", det_temp: "Avg. temperature", det_hgt: "Heating degree days", det_per_hgt: "per degree day", det_adj: "temperature-adjusted", det_colder: "colder", det_warmer: "warmer", det_hint: "Tip: set \"temperature_entity\" (outdoor temperature sensor) to compare temperatures here.", det_no_prev: "No comparison period last year.", det_note_cold: "It was {d} °C colder – this explains part of the higher consumption.", det_note_warm: "It was {d} °C warmer – this explains part of the lower consumption.", det_note_same: "The temperature was similar.", f_temperature_entity: "Outdoor temperature sensor (optional)",
     live_now: "Now", live_meter: "Meter reading", live_level: "Level", save_failed: "Saving failed",
     f_power_entity: "Power (current, optional)", f_meter_entity: "Meter reading sensor (optional)",
     edit: "Edit", dlg_save: "Save", cancel: "Cancel", edit_price: "Edit price",
@@ -430,6 +432,83 @@ function buildModel(events, period, now = Date.now(), costEvents = null) {
   return { cur, curCost: costAgg ? costAgg.get(curKey) || 0 : null, curKey, rows, headPct, labelKey, labelAt, max: Math.max(cur, ...rows.map((r) => r.value), 0) };
 }
 
+/** Ende (exklusiv) einer Periode, die bei key beginnt. */
+function periodEnd(key, period) {
+  const d = new Date(key);
+  if (period === "day") return new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1).getTime();
+  if (period === "week") return new Date(d.getFullYear(), d.getMonth(), d.getDate() + 7).getTime();
+  if (period === "month") return new Date(d.getFullYear(), d.getMonth() + 1, 1).getTime();
+  return new Date(d.getFullYear() + 1, 0, 1).getTime();
+}
+
+/** Temperaturen [{t, x}] (stündlich) im Zeitraum: Tagesmittel, Ø, Heizgradtage (Grenze `limit` °C). */
+function tempStats(pts, a, b, limit) {
+  const days = new Map();
+  for (const p of pts) {
+    if (p.t < a || p.t >= b) continue;
+    const k = bucketStart(p.t, "day"), d = days.get(k) || { s: 0, n: 0 };
+    d.s += p.x; d.n++; days.set(k, d);
+  }
+  if (!days.size) return null;
+  let sum = 0, hgt = 0;
+  for (const d of days.values()) { const m = d.s / d.n; sum += m; hgt += Math.max(0, limit - m); }
+  return { avg: sum / days.size, hgt, days: days.size };
+}
+
+/** Reihen für das Diagramm: Tag = Stundenwerte (x = Stunde), sonst Tagesmittel (x = Tag der Periode). */
+function tempSeries(pts, a, b, period) {
+  const out = [];
+  if (period === "day") {
+    for (const p of pts) if (p.t >= a && p.t < b) out.push({ i: new Date(p.t).getHours(), x: p.x });
+    return out;
+  }
+  const days = new Map();
+  for (const p of pts) {
+    if (p.t < a || p.t >= b) continue;
+    const k = bucketStart(p.t, "day"), d = days.get(k) || { s: 0, n: 0 };
+    d.s += p.x; d.n++; days.set(k, d);
+  }
+  for (const [k, d] of [...days].sort((x, y) => x[0] - y[0])) out.push({ i: Math.round((k - a) / 86400000), x: d.s / d.n });
+  return out;
+}
+
+/** Vergleich einer Periode mit dem gleichen Zeitraum des Vorjahres (Verbrauch + Temperatur). */
+function detailModel(events, temps, period, key, now = Date.now(), limit = 15) {
+  const prevKey = prevYearStart(key, period);
+  const end = periodEnd(key, period);
+  const cur = end > now;
+  const to = cur ? now : end;
+  const shiftBack = (t) => (period === "week" ? t - 364 * 86400000 : yearShift(t, -1));
+  const pFrom = prevKey, pTo = cur ? shiftBack(now) : periodEnd(prevKey, period);
+  const cons = sumRange(events, key, to), pCons = sumRange(events, pFrom, pTo);
+  const hasPrev = events.some((e) => e.t < pTo);
+  const ts = temps && temps.length ? tempStats(temps, key, to, limit) : null;
+  const pts = temps && temps.length ? tempStats(temps, pFrom, pTo, limit) : null;
+  const m = { period, key, prevKey, from: key, to, pFrom, pTo, cur, cons, pCons, hasPrev, consPct: pCons > 0 ? Math.round(((cons - pCons) / pCons) * 100) : null, t: ts, pt: pts };
+  if (ts && pts) {
+    m.dTemp = ts.avg - pts.avg;
+    if (ts.hgt >= 1 && pts.hgt >= 1) {
+      m.perHgt = cons / ts.hgt; m.pPerHgt = pCons / pts.hgt;
+      m.adjPct = m.pPerHgt > 0 ? Math.round(((m.perHgt - m.pPerHgt) / m.pPerHgt) * 100) : null;
+    }
+  }
+  if (temps && temps.length) m.series = { now: tempSeries(temps, key, to, period), prev: tempSeries(temps, pFrom, pTo, period) };
+  return m;
+}
+
+/** SVG-Pfade (viewBox 100x40) für zwei Temperaturreihen auf gemeinsamer Skala. */
+function tempPaths(a, b) {
+  const all = [...a, ...b];
+  if (all.length < 2) return null;
+  let lo = Math.min(...all.map((p) => p.x)), hi = Math.max(...all.map((p) => p.x));
+  if (hi - lo < 1) { lo -= 0.5; hi += 0.5; }
+  const maxI = Math.max(1, ...all.map((p) => p.i));
+  const xy = (p) => [(p.i / maxI) * 100, 38 - ((p.x - lo) / (hi - lo)) * 36];
+  const line = (arr) => arr.length < 2 ? "" : arr.map((p, k) => { const [x, y] = xy(p); return `${k ? "L" : "M"}${x.toFixed(2)},${y.toFixed(2)}`; }).join(" ");
+  const zero = lo < 0 && hi > 0 ? 38 - ((0 - lo) / (hi - lo)) * 36 : null;
+  return { now: line(a), prev: line(b), lo, hi, zero };
+}
+
 /* ---------- Karte ---------- */
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -455,13 +534,13 @@ class VerbrauchshistorieCard extends HTMLElement {
 
   setConfig(config) {
     if (!config || (!config.entity && !config.entities?.length)) throw new Error("entity oder entities fehlt / entity or entities is required");
-    const { entities, entity, name, mode, unit, decimals, min_drop, billing_month, tank_size, reorder_days, ...base } = config;
+    const { entities, entity, name, mode, unit, decimals, min_drop, billing_month, tank_size, reorder_days, temperature_entity, ...base } = config;
     const defaults = { mode: "power", decimals: 0, history_years: 3, min_drop: 0 };
-    const list = entities?.length ? entities : [{ entity, name, mode, unit, decimals, min_drop, billing_month, tank_size, reorder_days }];
+    const list = entities?.length ? entities : [{ entity, name, mode, unit, decimals, min_drop, billing_month, tank_size, reorder_days, temperature_entity }];
     this._items = list.map((e) => {
       const item = typeof e === "string" ? { entity: e } : { ...e };
       // gemeinsame Optionen der Karte dienen als Vorgabe für jeden Eintrag
-      for (const k of ["mode", "unit", "decimals", "min_drop", "billing_month", "tank_size", "reorder_days"]) if (item[k] === undefined && config[k] !== undefined) item[k] = config[k];
+      for (const k of ["mode", "unit", "decimals", "min_drop", "billing_month", "tank_size", "reorder_days", "temperature_entity"]) if (item[k] === undefined && config[k] !== undefined) item[k] = config[k];
       Object.keys(item).forEach((k) => item[k] === undefined && delete item[k]);
       return { ...defaults, ...base, ...item };
     });
@@ -657,6 +736,7 @@ class VerbrauchshistorieCard extends HTMLElement {
   _select(i) {
     if (i === this._idx) return;
     this._idx = i;
+    this._open = null;
     this._config = this._items[i];
     const c = this._cache[this._config.entity];
     if (c) { Object.assign(this, c); this._loadedFor = this._config.entity; this._render(); }
@@ -721,10 +801,20 @@ class VerbrauchshistorieCard extends HTMLElement {
         if (c.mode === "level") levels = levelsFromStates(hist?.[c.entity] || []);
         fallback = events.length > 0;
       }
-      res = { _levels: levels, _events: events, _state: events.length ? "ready" : "empty", _fallback: fallback, _error: "" };
+      let temps = [];
+      if (c.temperature_entity) {
+        try {
+          const tr = await this._hass.callWS({
+            type: "recorder/statistics_during_period", start_time: start.toISOString(), end_time: now.toISOString(),
+            statistic_ids: [c.temperature_entity], period: "hour", types: ["mean"],
+          });
+          temps = (tr?.[c.temperature_entity] || []).filter((r) => r.mean != null).map((r) => ({ t: toMs(r.start), x: r.mean })).sort((a, b) => a.t - b.t);
+        } catch (e) { temps = []; }
+      }
+      res = { _levels: levels, _events: events, _temps: temps, _state: events.length ? "ready" : "empty", _fallback: fallback, _error: "" };
     } catch (err) {
       console.error("verbrauchshistorie:", err);
-      res = { _levels: [], _events: null, _state: "error", _fallback: false, _error: err?.message || String(err) };
+      res = { _levels: [], _events: null, _temps: [], _state: "error", _fallback: false, _error: err?.message || String(err) };
     }
     this._cache[c.entity] = res;
     if (c !== this._config) return; // inzwischen anderer Eintrag gewählt
@@ -825,6 +915,51 @@ class VerbrauchshistorieCard extends HTMLElement {
     });
   }
 
+  _isOpen(key) { return !!this._open && this._open.period === this._period && this._open.key === key; }
+
+  _rangeName(key, period) {
+    const d = new Date(key);
+    if (period === "year") return String(d.getFullYear());
+    if (period === "month") return d.toLocaleDateString(this._lang, { month: "short", year: "numeric" }).replace(".", "");
+    if (period === "week") return `${this._t.kw} ${isoWeek(key)} ${d.getFullYear()}`;
+    return d.toLocaleDateString(this._lang, { day: "numeric", month: "numeric", year: "numeric" });
+  }
+
+  /** Aufgeklappte Detailansicht einer Periode: Verbrauch und Temperatur gegenüber dem Vorjahr. */
+  _detailHtml(key) {
+    const t = this._t, c = this._config, unit = this._unit;
+    const hasTemp = !!c.temperature_entity;
+    const m = detailModel(this._events || [], this._temps || [], this._period, key, Date.now(), Number(c.heating_limit) || 15);
+    const f1 = (v) => v.toLocaleString(this._lang, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+    const f2 = (v) => v.toLocaleString(this._lang, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const sgn = (v, f) => (v > 0 ? "+" : v < 0 ? "−" : "") + f(Math.abs(v));
+    const delta = (pct) => (pct == null ? "" : `<span class="${pct <= 0 ? "good" : "bad"}">${sgn(pct, (x) => x)}%</span>`);
+    const nowName = this._rangeName(m.key, m.period), prevName = this._rangeName(m.prevKey, m.period);
+    if (!m.hasPrev) return `<div class="det"><div class="dn">${t.det_no_prev}</div></div>`;
+    let rows = `<div class="dr"><span></span><b>${esc(prevName)}</b><b>${esc(nowName)}</b><b></b></div>
+      <div class="dr"><span>${t.det_cons}</span><span>${this._fmt(m.pCons)} ${unit}</span><span>${this._fmt(m.cons)} ${unit}</span>${delta(m.consPct)}</div>`;
+    let note = "", chart = "";
+    if (m.t && m.pt) {
+      rows += `<div class="dr"><span>${t.det_temp}</span><span>${f1(m.pt.avg)} °C</span><span>${f1(m.t.avg)} °C</span><span>${sgn(m.dTemp, f1)} °</span></div>`;
+      if (m.perHgt != null) {
+        rows += `<div class="dr"><span>${t.det_hgt}</span><span>${Math.round(m.pt.hgt)}</span><span>${Math.round(m.t.hgt)}</span><span></span></div>
+          <div class="dr"><span>${t.det_cons} ${t.det_per_hgt}</span><span>${f2(m.pPerHgt)} ${unit}</span><span>${f2(m.perHgt)} ${unit}</span>${delta(m.adjPct)}</div>`;
+      }
+      const d = Math.abs(m.dTemp);
+      note = d < 0.5 ? t.det_note_same : (m.dTemp < 0 ? t.det_note_cold : t.det_note_warm).replace("{d}", f1(d));
+      const tp = m.series ? tempPaths(m.series.now, m.series.prev) : null;
+      if (tp) {
+        const lab = (v) => `${Math.round(v)} °C`;
+        chart = `<div class="tc"><svg viewBox="0 0 100 40" preserveAspectRatio="none">
+          ${tp.zero != null ? `<line class="z" x1="0" x2="100" y1="${tp.zero.toFixed(2)}" y2="${tp.zero.toFixed(2)}"></line>` : ""}
+          <path class="p" d="${tp.prev}"></path><path class="n" d="${tp.now}"></path></svg>
+          <span class="tmax">${lab(tp.hi)}</span><span class="tmin">${lab(tp.lo)}</span></div>
+          <div class="tleg"><span class="ln"></span>${esc(nowName)} <span class="ln p"></span>${esc(prevName)}</div>`;
+      }
+    } else if (!hasTemp) note = t.det_hint;
+    return `<div class="det">${rows}${chart}${note ? `<div class="dn">${note}</div>` : ""}</div>`;
+  }
+
   /** Hochrechnung (Strom/Gas) bzw. Reichweite (Füllstand) als Box unter den Live-Kacheln. */
   _forecastHtml() {
     if (this._state !== "ready" || !this._events) return "";
@@ -907,13 +1042,13 @@ class VerbrauchshistorieCard extends HTMLElement {
           lastYear = yr;
         }
         if (!grouped && lastYear === null) { rows += `<div class="list">`; lastYear = 0; }
-        rows += `<div class="row"><span class="lbl${this._period === 'day' ? ' wide' : ''}">${esc(this._label(r.key))}</span>${bar(r.value)}${this._chip(r.trend)}<span class="val">${this._fmt(r.value)} ${unit}${this._costHtml(r.cost)}</span></div>`;
+        rows += `<div class="row click${this._isOpen(r.key) ? " open" : ""}" data-key="${r.key}"><span class="lbl${this._period === 'day' ? ' wide' : ''}">${esc(this._label(r.key))}</span>${bar(r.value)}${this._chip(r.trend)}<span class="val">${this._fmt(r.value)} ${unit}${this._costHtml(r.cost)}</span></div>${this._isOpen(r.key) ? this._detailHtml(r.key) : ""}`;
       }
       if (lastYear !== null) rows += `</div>`;
 
       body = `${head}
         <h3>${curTitle}</h3>
-        <div class="list"><div class="row"><span class="lbl${this._period === 'day' ? ' wide' : ''}">${esc(this._label(m.curKey))}</span><div class="barwrap"><div class="bar cur" style="width:${Math.max(4, m.max ? (m.cur / m.max) * 100 : 0)}%"></div></div><span class="val">${this._fmt(m.cur)} ${unit}${this._costHtml(m.curCost)}</span></div></div>
+        <div class="list"><div class="row click${this._isOpen(m.curKey) ? " open" : ""}" data-key="${m.curKey}"><span class="lbl${this._period === 'day' ? ' wide' : ''}">${esc(this._label(m.curKey))}</span><div class="barwrap"><div class="bar cur" style="width:${Math.max(4, m.max ? (m.cur / m.max) * 100 : 0)}%"></div></div><span class="val">${this._fmt(m.cur)} ${unit}${this._costHtml(m.curCost)}</span></div>${this._isOpen(m.curKey) ? this._detailHtml(m.curKey) : ""}</div>
         <h3 class="big">${t.trend}</h3>${rows}
         ${this._fallback ? `<div class="msg small">${t.fallback}</div>` : ""}
         <div class="ver">v${VERSION}</div>`;
@@ -951,6 +1086,22 @@ class VerbrauchshistorieCard extends HTMLElement {
         .chip ha-icon { --mdc-icon-size:22px; }
         .chip.good { background:color-mix(in srgb, var(--success-color,#43a047) 25%, transparent); }
         .chip.bad { background:color-mix(in srgb, var(--error-color,#db4437) 25%, transparent); }
+        .row.click { cursor:pointer; } .row.click:hover { background:color-mix(in srgb, var(--primary-text-color) 5%, transparent); }
+        .row.open { background:color-mix(in srgb, var(--primary-text-color) 6%, transparent); }
+        .det { padding:6px 14px 14px; border-top:1px dashed var(--divider-color); font-size:.92em; }
+        .dr { display:grid; grid-template-columns:1.5fr 1fr 1fr .6fr; gap:6px; padding:3px 0; align-items:baseline; }
+        .dr > :nth-child(n+2) { text-align:right; } .dr > span:first-child { color:var(--secondary-text-color); }
+        .tc { position:relative; height:70px; margin-top:8px; border-left:1px solid var(--divider-color); border-bottom:1px solid var(--divider-color); }
+        .tc svg { width:100%; height:100%; display:block; }
+        .tc path { fill:none; stroke-width:1.8; vector-effect:non-scaling-stroke; }
+        .tc .n { stroke:var(--primary-color,#03a9f4); } .tc .p { stroke:var(--secondary-text-color); stroke-dasharray:4 3; opacity:.8; }
+        .tc .z { stroke:var(--divider-color); stroke-width:1; vector-effect:non-scaling-stroke; }
+        .tmax, .tmin { position:absolute; left:4px; font-size:.7em; color:var(--secondary-text-color); }
+        .tmax { top:0; } .tmin { bottom:0; }
+        .tleg { margin-top:6px; font-size:.8em; color:var(--secondary-text-color); }
+        .tleg .ln { display:inline-block; width:18px; height:0; border-top:2px solid var(--primary-color,#03a9f4); vertical-align:middle; margin:0 4px 0 6px; }
+        .tleg .ln.p { border-top:2px dashed var(--secondary-text-color); margin-left:14px; }
+        .dn { margin-top:8px; color:var(--secondary-text-color); font-size:.9em; }
         .val small { display:block; font-weight:400; font-size:.8em; color:var(--secondary-text-color); }
         .ver { margin-top:14px; text-align:center; font-size:.75em; color:var(--secondary-text-color); opacity:.6; }
         .live { display:flex; gap:10px; margin-top:14px; }
@@ -989,13 +1140,18 @@ class VerbrauchshistorieCard extends HTMLElement {
     if (head) { top.firstElementChild.replaceWith(head); head.style.flex = "1"; }
 
     this.shadowRoot.querySelectorAll(".seg button").forEach((b) =>
-      b.addEventListener("click", () => { this._period = b.dataset.p; this._render(); }));
+      b.addEventListener("click", () => { this._period = b.dataset.p; this._open = null; this._render(); }));
     this._updateLive();
     this._drawSparks();
     this._loadSparks();
     this.shadowRoot.querySelectorAll(".tile").forEach((el) => el.addEventListener("click", () =>
       this.dispatchEvent(new CustomEvent("hass-more-info", { detail: { entityId: el.dataset.entity }, bubbles: true, composed: true }))));
     this.shadowRoot.querySelector("[data-prices]").addEventListener("click", () => this._openDialog());
+    this.shadowRoot.querySelectorAll(".row.click").forEach((el) => el.addEventListener("click", () => {
+      const key = Number(el.dataset.key);
+      this._open = this._isOpen(key) ? null : { period: this._period, key };
+      this._render();
+    }));
     this.shadowRoot.querySelectorAll("button.tag").forEach((b) =>
       b.addEventListener("click", () => this._select(Number(b.dataset.i))));
   }
@@ -1043,6 +1199,7 @@ class VerbrauchshistorieCardEditor extends HTMLElement {
           { value: "level", label: t.mode_level }, { value: "power", label: t.mode_power }, { value: "energy", label: t.mode_energy } ] } } },
         { name: "name", selector: { text: {} } },
         { name: "power_entity", selector: { entity: { domain: "sensor" } } },
+        { name: "temperature_entity", selector: { entity: { domain: "sensor", device_class: "temperature" } } },
         { name: "meter_entity", selector: { entity: { domain: "sensor" } } },
         { name: "unit", selector: { text: {} } },
         { name: "decimals", selector: { number: { min: 0, max: 3, mode: "box" } } },
@@ -1081,5 +1238,5 @@ window.customCards.push({
 console.info(`%c VERBRAUCHSHISTORIE %c ${VERSION} `, "background:#43a047;color:#fff", "");
 
 if (typeof globalThis !== "undefined" && globalThis.__VH_TEST) {
-  globalThis.__VH_TEST.fns = { forecastYear, rangeForecast, baseFeeEvents, sparkPaths, costEventsRange, costEventsLevel, detectRefills, levelsFromStats, statsToEvents, statesToEvents, buildModel, bucketStart, isoWeek, aggregate };
+  globalThis.__VH_TEST.fns = { forecastYear, rangeForecast, baseFeeEvents, sparkPaths, costEventsRange, costEventsLevel, detectRefills, levelsFromStats, statsToEvents, statesToEvents, buildModel, bucketStart, isoWeek, aggregate, detailModel, tempPaths, tempStats };
 }

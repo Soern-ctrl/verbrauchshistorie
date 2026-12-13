@@ -100,6 +100,8 @@ Der Button **Preis anlegen** (danach „Preise (n)“) öffnet ein Popup mit den
 | `reorder_days` | 45 | nur `level`: Nachbestell-Hinweis bei kleinerer Reichweite |
 | `anomaly_factor` | 1.5 | Schwelle für „Ungewöhnlicher Verbrauch“ (Sensor) |
 | `sensors` | true | `false`: keine Sensoren für diese Entität |
+| `temperature_entity` | – | Außentemperatur-Sensor für die Detailansicht (Klick auf eine Zeile) |
+| `heating_limit` | 15 | Heizgrenze in °C für die Heizgradtage |
 | `history_years` | 3 | Wie viele Jahre Statistik geladen werden |
 | `default_period` | `month` | `day`, `week`, `month`, `year` |
 
@@ -141,6 +143,17 @@ Zusätzliche Optionen pro Eintrag: `anomaly_factor` (Standard 1.5), `sensors: fa
 Hinweis: Die Statistiken werden stündlich fortgeschrieben, die Sensoren hinken daher bis zu einer Stunde hinterher. Die Auffälligkeitsprüfung beginnt ab ca. 4 Uhr morgens.
 
 Beispiele für Benachrichtigungen (Heizöl nachbestellen, ungewöhnlicher Verbrauch) stehen in `examples/automations.yaml`.
+
+## Vergleich mit Temperaturen (Detailansicht)
+
+Ein Klick auf eine Zeile (Tag, Woche, Monat oder Jahr) klappt eine **Detailansicht** auf: Verbrauch gegenüber dem gleichen Zeitraum des Vorjahres, dazu (mit Temperatur-Sensor) Ø Temperatur, **Heizgradtage**, Verbrauch je Heizgradtag (temperaturbereinigt) und ein Diagramm der Temperaturverläufe damals und heute. So siehst du, ob ein Mehrverbrauch einfach am kälteren Wetter lag.
+
+```yaml
+temperature_entity: sensor.aussentemperatur   # Außentemperatur, braucht state_class: measurement
+heating_limit: 15                              # Heizgrenze in °C (Standard 15)
+```
+
+`temperature_entity` lässt sich pro Eintrag oder für die ganze Karte setzen. Ohne Sensor zeigt die Detailansicht nur den Verbrauchsvergleich.
 
 ## Datenquelle / wichtig
 
