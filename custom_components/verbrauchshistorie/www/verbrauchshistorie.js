@@ -8,7 +8,7 @@
  *   energy – Zählerstand (kWh/Wh, total_increasing): Verbrauch = Differenz
  */
 
-const VERSION = "0.4.4";
+const VERSION = "0.5.0";
 const PRICE_KEY = "verbrauchshistorie_prices";
 
 const I18N = {
@@ -30,6 +30,7 @@ const I18N = {
     user_only: "Die Integration „Verbrauchshistorie“ ist nicht eingerichtet – Preise werden nur für diesen Benutzer gespeichert.",
     base_fee: "Grundgebühr (optional)", per_month: "pro Monat", per_year: "pro Jahr", base_word: "Grundgebühr", base_hint: "Die Grundgebühr wird tageweise auf die Kosten umgelegt.",
     fc_title: "Hochrechnung Abrechnungsjahr", fc_until: "bis", fc_cons: "Verbrauch", fc_cost: "Kosten", fc_advance: "Abschlag", fc_back: "Nachzahlung", fc_credit: "Guthaben",
+    fc_best: "Empfohlener Abschlag", fc_best_more: "mehr nötig", fc_best_less: "weniger reicht", fc_best_ok: "passt", fc_best_buf: "inkl. {b} % Puffer", f_best_advance: "Besten Abschlag anzeigen", f_advance_buffer: "Puffer auf den Abschlag in % (optional)",
     fc_seasonal: "nach Vorjahresverlauf", fc_linear: "linear aus dem bisherigen Verbrauch", fc_since: "Abrechnungsjahr ab",
     range_title: "Reichweite", range_days: "Tage", range_until: "bis etwa", range_about: "ca.", range_reach: "Tank reicht bis", range_tank: "Tank", range_usable: "nutzbar", range_reorder: "Bald nachbestellen", range_empty: "Tank leer", range_far: "mehr als 3 Jahre",
     range_seasonal: "nach Verbrauch im Vorjahr", range_recent: "nach dem Verbrauch der letzten Wochen", range_of: "von",
@@ -70,6 +71,7 @@ const I18N = {
     f_advance: "Advance payment per month (optional)", advance_hint: "Used to compare with the forecast (back payment / credit).",
     f_billing_month: "Billing year starts in month (1–12)", f_tank_size: "Total tank size (optional)", f_tank_reserve: "Unusable remaining volume (optional)", f_reorder_days: "Reorder at (days of range)",
     det_then: "then", det_now: "now", det_cons: "Consumption", det_temp: "Avg. temperature", det_hgt: "Heating degree days", det_per_hgt: "per degree day", det_adj: "temperature-adjusted", det_colder: "colder", det_warmer: "warmer", det_hint: "Tip: set \"temperature_entity\" (outdoor temperature sensor) to compare temperatures here.", det_no_prev: "No comparison period last year.", det_note_cold: "It was {d} °C colder – this explains part of the higher consumption.", det_note_warm: "It was {d} °C warmer – this explains part of the lower consumption.", det_note_same: "The temperature was similar.", f_temperature_entity: "Outdoor temperature sensor (optional)",
+    fc_best: "Recommended advance payment", fc_best_more: "more needed", fc_best_less: "less is enough", fc_best_ok: "fits", fc_best_buf: "incl. {b} % buffer", f_best_advance: "Show best advance payment", f_advance_buffer: "Buffer on the advance payment in % (optional)",
     live_now: "Now", live_meter: "Meter reading", live_level: "Level", save_failed: "Saving failed",
     f_power_entity: "Power (current, optional)", f_meter_entity: "Meter reading sensor (optional)",
     edit: "Edit", dlg_save: "Save", cancel: "Cancel", edit_price: "Edit price",
@@ -561,6 +563,7 @@ class VerbrauchshistorieCard extends HTMLElement {
       power_entity: i.power_entity ?? null, min_drop: Number(i.min_drop) || 0, billing_month: Number(i.billing_month) || null,
       tank_size: Number(i.tank_size) || null, tank_reserve: Number(i.tank_reserve) || null, reorder_days: Number(i.reorder_days) || null,
       anomaly_factor: Number(i.anomaly_factor) || null, sensors: i.sensors === false ? false : null,
+      best_advance: i.best_advance === true ? true : null, advance_buffer: Number(i.advance_buffer) || null,
     }));
     const sig = JSON.stringify(list);
     if (!list.length || sig === this._syncSig) return;
@@ -1001,6 +1004,16 @@ class VerbrauchshistorieCard extends HTMLElement {
       const back = f.diff > 0;
       adv = `<div class="fl"><span>${t.fc_advance} ${this._money(f.advance)} ${t.per_month}</span><b class="${back ? "bad" : "good"}">${back ? t.fc_back : t.fc_credit} ≈ ${this._money(Math.abs(f.diff))}</b></div>`;
     }
+    if (c.best_advance && f.foreCost != null) {
+      const buf = Math.max(0, Number(c.advance_buffer) || 0);
+      const best = Math.ceil((f.foreCost * (1 + buf / 100)) / 12);
+      let sub = buf ? `<br><small>${t.fc_best_buf.replace("{b}", buf)}</small>` : "";
+      if (f.advance != null) {
+        const d = Math.round(best - f.advance);
+        sub += d === 0 ? `<br><small class="good">${t.fc_best_ok}</small>` : `<br><small class="${d > 0 ? "bad" : "good"}">${this._money(Math.abs(d))} ${d > 0 ? t.fc_best_more : t.fc_best_less}</small>`;
+      }
+      adv += `<div class="fl"><span>${t.fc_best}</span><b>≈ ${this._money(best)} ${t.per_month}${sub}</b></div>`;
+    }
     return `<div class="fc"><div class="fh">${t.fc_title} (${t.fc_until} ${dfmt(f.E - 1)})</div>
       <div class="fl"><span>${t.fc_cons}</span><b>≈ ${this._fmt(f.foreCons)} ${unit}</b></div>
       ${f.foreCost != null ? `<div class="fl"><span>${t.fc_cost}</span><b>≈ ${this._money(f.foreCost)}</b></div>` : ""}
@@ -1139,6 +1152,7 @@ class VerbrauchshistorieCard extends HTMLElement {
         .fh { font-size:.8em; color:var(--secondary-text-color); margin-bottom:4px; }
         .fl { display:flex; justify-content:space-between; gap:10px; padding:2px 0; }
         .fl span { color:var(--secondary-text-color); } .fl b { text-align:right; }
+        .fl b small { font-weight:400; font-size:.8em; }
         .fs { font-size:.75em; color:var(--secondary-text-color); margin-top:4px; opacity:.8; }
         .actions { display:flex; justify-content:flex-end; margin-top:10px; }
         .pbtn { display:inline-flex; align-items:center; gap:4px; border:1px solid var(--divider-color); background:transparent; color:var(--primary-text-color); font:inherit; font-size:.9em; border-radius:16px; padding:4px 12px; cursor:pointer; }
@@ -1229,6 +1243,8 @@ class VerbrauchshistorieCardEditor extends HTMLElement {
         { name: "tank_size", selector: { number: { min: 0, step: 1, mode: "box" } } },
         { name: "tank_reserve", selector: { number: { min: 0, step: 1, mode: "box" } } },
         { name: "reorder_days", selector: { number: { min: 0, step: 1, mode: "box" } } },
+        { name: "best_advance", selector: { boolean: {} } },
+        { name: "advance_buffer", selector: { number: { min: 0, max: 50, step: 1, mode: "box" } } },
       ];
       f.addEventListener("value-changed", (e) => {
         e.stopPropagation();

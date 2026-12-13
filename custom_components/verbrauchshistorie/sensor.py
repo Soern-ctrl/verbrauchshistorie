@@ -47,7 +47,7 @@ class VHSensor(VHEntity, SensorEntity):
             self._attr_native_unit_of_measurement = PERCENTAGE
         elif key == "forecast_consumption":
             self._attr_native_unit_of_measurement = unit
-        elif key in ("forecast_cost", "balance"):
+        elif key in ("forecast_cost", "balance", "recommended_advance"):
             self._attr_native_unit_of_measurement = self._currency
             self._attr_device_class = SensorDeviceClass.MONETARY
         elif key == "baseload":
@@ -77,6 +77,8 @@ class VHSensor(VHEntity, SensorEntity):
             return round(f["cost"], 2) if f.get("cost") is not None else None
         if k == "balance":
             return round(f["balance"], 2) if f.get("balance") is not None else None
+        if k == "recommended_advance":
+            return r.get("recommended_advance")
         if k == "baseload":
             v = r.get("baseload")
             return round(v, 1) if v is not None else None
@@ -99,6 +101,11 @@ class VHSensor(VHEntity, SensorEntity):
                 "period_end": f["end"].isoformat() if f.get("end") else None,
                 "consumption_so_far": round(f["ytd_consumption"], 1) if f.get("ytd_consumption") is not None else None,
             }
+        if k == "recommended_advance":
+            cur = f.get("advance")
+            rec = r.get("recommended_advance")
+            return {"current_advance": cur, "difference": (rec - cur) if cur is not None and rec is not None else None,
+                    "buffer_percent": self._cfg.get("advance_buffer") or 0}
         if k == "balance":
             bal = f.get("balance")
             return {

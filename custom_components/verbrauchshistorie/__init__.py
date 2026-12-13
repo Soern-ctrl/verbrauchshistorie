@@ -46,6 +46,8 @@ ENTITY_CFG = vol.Schema(
         vol.Optional("tank_reserve"): _NUM,
         vol.Optional("reorder_days"): _NUM,
         vol.Optional("anomaly_factor"): _NUM,
+        vol.Optional("advance_buffer"): _NUM,
+        vol.Optional("best_advance"): vol.Any(None, bool),
         vol.Optional("sensors"): vol.Any(None, bool),
     }
 )
@@ -152,12 +154,14 @@ def async_apply_entities(hass: HomeAssistant, items: list[dict], *, force: bool 
         eid = item["entity_id"]
         if not force and hass.states.get(eid) is None and eid not in domain["entities"]:
             continue  # unbekannte Entität (z. B. Tippfehler im Editor) nicht übernehmen
-        cfg = {k: v for k, v in item.items() if k != "entity_id" and v is not None}
-        cfg.setdefault("mode", "power")
+        new = {k: v for k, v in item.items() if k != "entity_id" and v is not None}
         old = domain["entities"].get(eid)
+        # Karte: nicht gesetzte Werte (None) behalten, was unter „Konfigurieren“ eingestellt wurde; `sensors` kommt immer von der Karte
+        cfg = new if force or not old else {**{k: v for k, v in old.items() if k != "sensors"}, **new}
+        cfg.setdefault("mode", "power")
         if old == cfg:
             continue
-        if old and (old.get("mode") != cfg["mode"] or cfg.get("sensors") is False or old.get("power_entity") != cfg.get("power_entity")
+        if old and (old.get("mode") != cfg["mode"] or cfg.get("sensors") is False or old.get("power_entity") != cfg.get("power_entity") or bool(old.get("best_advance")) != bool(cfg.get("best_advance"))
                     or (float(old.get("tank_size") or 0) > 0) != (float(cfg.get("tank_size") or 0) > 0)):
             _prune(hass, domain, eid)
         domain["entities"][eid] = cfg

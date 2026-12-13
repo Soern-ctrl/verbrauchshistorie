@@ -54,7 +54,7 @@ class VerbrauchshistorieOptionsFlow(OptionsFlow):
             item["entity_id"] = item.pop("entity")
             if item.get("mode") == "level" and item.get("power_entity"):
                 item.pop("power_entity")
-            for k in ("tank_size", "tank_reserve", "reorder_days", "billing_month", "anomaly_factor"):
+            for k in ("tank_size", "tank_reserve", "reorder_days", "billing_month", "anomaly_factor", "advance_buffer"):
                 if k in item and not float(item[k]) > 0:
                     item.pop(k)
             async_apply_entities(self.hass, [item], force=True)
@@ -74,6 +74,8 @@ class VerbrauchshistorieOptionsFlow(OptionsFlow):
                 vol.Optional("reorder_days"): _num(1, 365, 1),
                 vol.Optional("billing_month"): _num(1, 12, 1),
                 vol.Optional("anomaly_factor"): _num(1, 10, 0.1),
+                vol.Optional("best_advance", default=False): sel.BooleanSelector(),
+                vol.Optional("advance_buffer"): _num(0, 50, 1),
             }
         )
         return self.async_show_form(step_id="add", data_schema=schema, errors=errors, description_placeholders={"count": str(len(old))})

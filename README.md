@@ -103,6 +103,8 @@ Der Button **Preis anlegen** (danach „Preise (n)“) öffnet ein Popup mit den
 | `sensors` | true | `false`: keine Sensoren für diese Entität |
 | `temperature_entity` | – | Außentemperatur-Sensor für die Detailansicht (Klick auf eine Zeile) |
 | `heating_limit` | 15 | Heizgrenze in °C für die Heizgradtage |
+| `best_advance` | false | Empfohlenen Abschlag in der Hochrechnung anzeigen (und Sensor anlegen) |
+| `advance_buffer` | 0 | Puffer in % auf den empfohlenen Abschlag |
 | `history_years` | 3 | Wie viele Jahre Statistik geladen werden |
 | `default_period` | `month` | `day`, `week`, `month`, `year` |
 
@@ -113,6 +115,17 @@ In der Monats- und Jahresansicht zeigt die Karte eine **Hochrechnung bis zum End
 Trägst du im Preis-Popup bei einem Eintrag deinen **Abschlag pro Monat** ein, vergleicht die Karte Abschlag × 12 mit den hochgerechneten Kosten und zeigt **Nachzahlung** oder **Guthaben**.
 
 * `billing_month: 1` – Monat, in dem dein Abrechnungsjahr beginnt (1–12, Standard Januar).
+
+### Bester Abschlag (optional, z. B. für Gemeinschaftskonten)
+
+Mit `best_advance: true` zeigt die Hochrechnung zusätzlich den **empfohlenen Abschlag pro Monat**: die hochgerechneten Jahreskosten ÷ 12, aufgerundet auf volle Euro. Ist ein Abschlag hinterlegt, steht darunter, wie viel mehr oder weniger nötig ist.
+
+```yaml
+best_advance: true
+advance_buffer: 5      # optional: Sicherheitspuffer in % (Standard 0)
+```
+
+Zusätzlich entsteht ein Sensor „Empfohlener Abschlag“ (Attribute `current_advance`, `difference`). Beides lässt sich auch unter „Konfigurieren“ der Integration einstellen. Werte, die du dort einträgst, bleiben erhalten, auch wenn die Karte die Option nicht enthält.
 
 ## Heizöl-Reichweite
 

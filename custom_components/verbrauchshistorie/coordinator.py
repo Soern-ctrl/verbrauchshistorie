@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import math
 from datetime import timedelta
 from typing import Any
 
@@ -85,6 +86,10 @@ class VHCoordinator(DataUpdateCoordinator[dict[str, dict[str, Any] | None]]):
             res["reorder"] = (days is not None and days < float(cfg.get("reorder_days") or 45)) if reach else None
             return res
         res["forecast"] = an.forecast_year(daily, entries, now, int(cfg.get("billing_month") or 1))
+        fc = res["forecast"]
+        if fc and fc.get("cost") is not None:
+            buf = max(0.0, float(cfg.get("advance_buffer") or 0))
+            res["recommended_advance"] = math.ceil(fc["cost"] * (1 + buf / 100) / 12)
         # Preis heute (für die Kosten der Grundlast)
         es = an.prep_entries(entries)
         cur = an.entry_at(es, now.date())

@@ -21,6 +21,7 @@ NAMES = {
     "forecast_cost": ("Hochrechnung Kosten", "Forecast cost"),
     "balance": ("Nachzahlung/Guthaben", "Back payment / credit"),
     "baseload": ("Grundlast", "Base load"),
+    "recommended_advance": ("Empfohlener Abschlag", "Recommended advance payment"),
     "anomaly": ("Ungewöhnlicher Verbrauch", "Unusual consumption"),
 }
 
@@ -31,6 +32,8 @@ def keys_for(cfg: dict) -> dict[str, list[str]]:
         sens = ["reach_days", "reach_date"] + (["tank_percent"] if float(cfg.get("tank_size") or 0) > 0 else [])
         return {"sensor": sens, "binary_sensor": ["reorder"]}
     sens = ["forecast_consumption", "forecast_cost", "balance"]
+    if cfg.get("best_advance"):
+        sens.append("recommended_advance")
     if cfg.get("mode") == "power" or cfg.get("power_entity"):
         sens.append("baseload")
     return {"sensor": sens, "binary_sensor": ["anomaly"]}
