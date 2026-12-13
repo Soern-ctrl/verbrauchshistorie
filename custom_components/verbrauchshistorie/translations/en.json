@@ -34,7 +34,7 @@
           "billing_month": "Billing year starts in month (1–12)",
           "anomaly_factor": "Unusual consumption threshold (default 1.5)",
           "tank_reserve": "Unusable remaining volume (level only)",
-          "best_advance": "Calculate best advance payment (power/gas/water)",
+          "best_advance": "Calculate best advance payment (power/gas/water) or monthly budget (oil)",
           "advance_buffer": "Buffer on the advance payment in % (optional)"
         }
       },

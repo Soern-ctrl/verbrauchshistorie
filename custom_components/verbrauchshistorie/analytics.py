@@ -200,6 +200,29 @@ def range_forecast(daily: dict[date, float], data_start: date, level: float, tod
     return None
 
 
+def oil_year(daily: dict[date, float], entries: list[dict] | None, today: date) -> dict | None:
+    """Jahresverbrauch und -kosten für Tankfüllungen (letzter Preis): Basis für die monatliche Rücklage."""
+    if not daily:
+        return None
+    span = (today - min(daily)).days
+    if span >= 330:
+        liters = sum(v for d, v in daily.items() if today - timedelta(days=365) <= d < today)
+        method = "last_year"
+    elif span >= 14:
+        liters = sum(v for d, v in daily.items() if d < today) / span * 365
+        method = "linear"
+    else:
+        return None
+    es = prep_entries(entries)
+    cost = price = None
+    if es:
+        last = es[-1][2]
+        price = float(last["price"]) / 100
+        base = float(last.get("base") or 0) * (1 if last.get("base_period") == "year" else 12)
+        cost = liters * price + base
+    return {"liters": liters, "cost": cost, "price": price, "method": method}
+
+
 def baseload(rows: list[dict], to_watt: float, tz: tzinfo, today: date) -> float | None:
     """Grundlast in W: Median der nächtlichen (0-5 Uhr) Minimal-Leistung der letzten 14 Tage."""
     mins: dict[date, float] = {}

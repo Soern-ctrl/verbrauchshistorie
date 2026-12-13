@@ -8,7 +8,7 @@
  *   energy – Zählerstand (kWh/Wh, total_increasing): Verbrauch = Differenz
  */
 
-const VERSION = "0.5.0";
+const VERSION = "0.5.1";
 const PRICE_KEY = "verbrauchshistorie_prices";
 
 const I18N = {
@@ -30,6 +30,7 @@ const I18N = {
     user_only: "Die Integration „Verbrauchshistorie“ ist nicht eingerichtet – Preise werden nur für diesen Benutzer gespeichert.",
     base_fee: "Grundgebühr (optional)", per_month: "pro Monat", per_year: "pro Jahr", base_word: "Grundgebühr", base_hint: "Die Grundgebühr wird tageweise auf die Kosten umgelegt.",
     fc_title: "Hochrechnung Abrechnungsjahr", fc_until: "bis", fc_cons: "Verbrauch", fc_cost: "Kosten", fc_advance: "Abschlag", fc_back: "Nachzahlung", fc_credit: "Guthaben",
+    oil_year: "Verbrauch pro Jahr (Schätzung)", oil_cost: "Kosten pro Jahr (letzter Preis)", oil_budget: "Empfohlene Rücklage",
     fc_best: "Empfohlener Abschlag", fc_best_more: "mehr nötig", fc_best_less: "weniger reicht", fc_best_ok: "passt", fc_best_buf: "inkl. {b} % Puffer", f_best_advance: "Besten Abschlag anzeigen", f_advance_buffer: "Puffer auf den Abschlag in % (optional)",
     fc_seasonal: "nach Vorjahresverlauf", fc_linear: "linear aus dem bisherigen Verbrauch", fc_since: "Abrechnungsjahr ab",
     range_title: "Reichweite", range_days: "Tage", range_until: "bis etwa", range_about: "ca.", range_reach: "Tank reicht bis", range_tank: "Tank", range_usable: "nutzbar", range_reorder: "Bald nachbestellen", range_empty: "Tank leer", range_far: "mehr als 3 Jahre",
@@ -71,6 +72,7 @@ const I18N = {
     f_advance: "Advance payment per month (optional)", advance_hint: "Used to compare with the forecast (back payment / credit).",
     f_billing_month: "Billing year starts in month (1–12)", f_tank_size: "Total tank size (optional)", f_tank_reserve: "Unusable remaining volume (optional)", f_reorder_days: "Reorder at (days of range)",
     det_then: "then", det_now: "now", det_cons: "Consumption", det_temp: "Avg. temperature", det_hgt: "Heating degree days", det_per_hgt: "per degree day", det_adj: "temperature-adjusted", det_colder: "colder", det_warmer: "warmer", det_hint: "Tip: set \"temperature_entity\" (outdoor temperature sensor) to compare temperatures here.", det_no_prev: "No comparison period last year.", det_note_cold: "It was {d} °C colder – this explains part of the higher consumption.", det_note_warm: "It was {d} °C warmer – this explains part of the lower consumption.", det_note_same: "The temperature was similar.", f_temperature_entity: "Outdoor temperature sensor (optional)",
+    oil_year: "Consumption per year (estimate)", oil_cost: "Cost per year (last price)", oil_budget: "Recommended monthly budget",
     fc_best: "Recommended advance payment", fc_best_more: "more needed", fc_best_less: "less is enough", fc_best_ok: "fits", fc_best_buf: "incl. {b} % buffer", f_best_advance: "Show best advance payment", f_advance_buffer: "Buffer on the advance payment in % (optional)",
     live_now: "Now", live_meter: "Meter reading", live_level: "Level", save_failed: "Saving failed",
     f_power_entity: "Power (current, optional)", f_meter_entity: "Meter reading sensor (optional)",
@@ -321,6 +323,24 @@ function forecastYear(events, entries, now, billingMonth) {
     if (cur && Number(cur.advance) > 0) { advance = Number(cur.advance); diff = foreCost - advance * 12; }
   }
   return { S, E, method, ytdCons, foreCons, foreCost, advance, diff };
+}
+
+/** Jahresverbrauch und -kosten bei Tankfüllungen (letzter Preis) für die monatliche Rücklage. */
+function oilYear(events, dataStart, entries, now = Date.now()) {
+  const DAY = 86400000;
+  const span = (now - dataStart) / DAY;
+  let liters, method;
+  if (span >= 330) { liters = sumEv(events, now - 365 * DAY, now); method = "last_year"; }
+  else if (span >= 14) { liters = (sumEv(events, 0, now) / span) * 365; method = "linear"; }
+  else return null;
+  let cost = null, price = null;
+  if (entries.length) {
+    const last = [...entries].sort((a, b) => dayMs(a.from) - dayMs(b.from)).pop();
+    price = last.price / 100;
+    const base = (Number(last.base) > 0 ? Number(last.base) : 0) * (last.base_period === "year" ? 1 : 12);
+    cost = liters * price + base;
+  }
+  return { liters, cost, price, method };
 }
 
 /** Reichweite eines Tanks: saisonal nach Vorjahr, sonst nach dem Verbrauch der letzten Wochen. */
@@ -990,10 +1010,22 @@ class VerbrauchshistorieCard extends HTMLElement {
       const soon = rf.days != null && rf.days < (Number(c.reorder_days) || 45);
       const cap = Number(c.tank_size) - reserve;
       const tank = cap > 0 ? `<div class="fl"><span>${t.range_tank}</span><b>${Math.round((usable / cap) * 100)} % (${this._fmt(usable)} ${t.range_of} ${this._fmt(cap)} ${unit}${reserve ? " " + t.range_usable : ""})</b></div>` : "";
+      let best = "";
+      if (c.best_advance) {
+        const oy = oilYear(this._events, ds, this._entries());
+        if (oy && oy.cost != null) {
+          const buf = Math.max(0, Number(c.advance_buffer) || 0);
+          const rec = Math.ceil((oy.cost * (1 + buf / 100)) / 12);
+          best = `<div class="fl"><span>${t.oil_year}</span><b>≈ ${this._fmt(oy.liters)} ${unit}</b></div>
+            <div class="fl"><span>${t.oil_cost}</span><b>≈ ${this._money(oy.cost)}</b></div>
+            <div class="fl"><span>${t.oil_budget}</span><b>≈ ${this._money(rec)} ${t.per_month}${buf ? `<br><small>${t.fc_best_buf.replace("{b}", buf)}</small>` : ""}</b></div>`;
+        }
+      }
       const main = rf.method === "empty" ? t.range_empty : rf.days == null || !rf.date ? t.range_far : `${t.range_about} ${dfmt(rf.date)}`;
       return `<div class="fc${soon ? " warn" : ""}"><div class="fh">${t.range_title}</div>
         <div class="fl"><span>${t.range_reach}</span><b>${main}</b></div>
         ${tank}
+        ${best}
         ${soon ? `<div class="fl"><b class="bad">⚠ ${t.range_reorder}</b></div>` : ""}
         ${rf.method !== "empty" ? `<div class="fs">${rf.method === "seasonal" ? t.range_seasonal : t.range_recent}</div>` : ""}</div>`;
     }
@@ -1276,5 +1308,5 @@ window.customCards.push({
 console.info(`%c VERBRAUCHSHISTORIE %c ${VERSION} `, "background:#43a047;color:#fff", "");
 
 if (typeof globalThis !== "undefined" && globalThis.__VH_TEST) {
-  globalThis.__VH_TEST.fns = { forecastYear, rangeForecast, baseFeeEvents, sparkPaths, costEventsRange, costEventsLevel, detectRefills, levelsFromStats, statsToEvents, statesToEvents, buildModel, bucketStart, isoWeek, aggregate, detailModel, tempPaths, tempStats };
+  globalThis.__VH_TEST.fns = { oilYear, forecastYear, rangeForecast, baseFeeEvents, sparkPaths, costEventsRange, costEventsLevel, detectRefills, levelsFromStats, statsToEvents, statesToEvents, buildModel, bucketStart, isoWeek, aggregate, detailModel, tempPaths, tempStats };
 }

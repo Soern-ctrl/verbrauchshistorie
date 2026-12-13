@@ -82,6 +82,11 @@ class VHCoordinator(DataUpdateCoordinator[dict[str, dict[str, Any] | None]]):
                 reach=reach,
                 tank_percent=round(usable / cap * 100, 1) if cap > 0 and usable is not None else None,
             )
+            oy = an.oil_year(daily, entries, now.date())
+            res["oil_year"] = oy
+            if oy and oy["cost"] is not None:
+                buf = max(0.0, float(cfg.get("advance_buffer") or 0))
+                res["recommended_advance"] = math.ceil(oy["cost"] * (1 + buf / 100) / 12)
             days = reach["days"] if reach else None
             res["reorder"] = (days is not None and days < float(cfg.get("reorder_days") or 45)) if reach else None
             return res

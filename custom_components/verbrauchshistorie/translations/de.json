@@ -34,7 +34,7 @@
           "billing_month": "Abrechnungsjahr beginnt im Monat (1–12)",
           "anomaly_factor": "Schwelle ungewöhnlicher Verbrauch (Standard 1,5)",
           "tank_reserve": "Nicht nutzbare Restmenge im Tank (nur Füllstand)",
-          "best_advance": "Besten Abschlag berechnen (nur Strom/Gas/Wasser)",
+          "best_advance": "Besten Abschlag berechnen (Strom/Gas/Wasser) bzw. monatliche Rücklage (Heizöl)",
           "advance_buffer": "Puffer auf den Abschlag in % (optional)"
         }
       },

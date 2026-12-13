@@ -101,6 +101,11 @@ class VHSensor(VHEntity, SensorEntity):
                 "period_end": f["end"].isoformat() if f.get("end") else None,
                 "consumption_so_far": round(f["ytd_consumption"], 1) if f.get("ytd_consumption") is not None else None,
             }
+        if k == "recommended_advance" and (r.get("mode") == "level"):
+            oy = r.get("oil_year") or {}
+            return {"yearly_liters": round(oy["liters"]) if oy.get("liters") is not None else None,
+                    "yearly_cost": round(oy["cost"], 2) if oy.get("cost") is not None else None,
+                    "price_per_unit": oy.get("price"), "method": oy.get("method"), "buffer_percent": self._cfg.get("advance_buffer") or 0}
         if k == "recommended_advance":
             cur = f.get("advance")
             rec = r.get("recommended_advance")

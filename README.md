@@ -125,6 +125,8 @@ best_advance: true
 advance_buffer: 5      # optional: Sicherheitspuffer in % (Standard 0)
 ```
 
+**Heizöl (`mode: level`):** Hier gibt es keinen Abschlag, stattdessen die **empfohlene monatliche Rücklage**: Verbrauch der letzten 12 Monate (bei weniger Daten hochgerechnet) × letzter Preis aus den Tankungen (plus Grundgebühr) ÷ 12. Dafür muss mindestens ein Preis (Tankung) angelegt sein. Sensor: „Empfohlene Rücklage“.
+
 Zusätzlich entsteht ein Sensor „Empfohlener Abschlag“ (Attribute `current_advance`, `difference`). Beides lässt sich auch unter „Konfigurieren“ der Integration einstellen. Werte, die du dort einträgst, bleiben erhalten, auch wenn die Karte die Option nicht enthält.
 
 ## Heizöl-Reichweite
