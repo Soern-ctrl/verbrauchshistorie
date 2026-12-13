@@ -97,6 +97,7 @@ Der Button **Preis anlegen** (danach „Preise (n)“) öffnet ein Popup mit den
 | `min_drop` | 0 | nur `level`: Abnahmen kleiner als dieser Wert zählen nicht (Rauschen) |
 | `billing_month` | 1 | Beginn des Abrechnungsjahres für die Hochrechnung |
 | `tank_size` | – | nur `level`: Tankgröße für Prozentanzeige/Reichweite |
+| `tank_reserve` | 0 | nur `level`: nicht nutzbare Restmenge im Tank (z. B. 609 bei 5500 L Tankgröße). Reichweite, Tank-% und Nachbestell-Hinweis rechnen nur mit dem nutzbaren Inhalt |
 | `reorder_days` | 45 | nur `level`: Nachbestell-Hinweis bei kleinerer Reichweite |
 | `anomaly_factor` | 1.5 | Schwelle für „Ungewöhnlicher Verbrauch“ (Sensor) |
 | `sensors` | true | `false`: keine Sensoren für diese Entität |
@@ -117,7 +118,8 @@ Trägst du im Preis-Popup bei einem Eintrag deinen **Abschlag pro Monat** ein, v
 
 Bei `mode: level` zeigt die Karte, **wie viele Tage der Tank noch reicht** und bis wann (Schätzung nach dem Verbrauch des Vorjahres bzw. der letzten Wochen).
 
-* `tank_size: 2400` – Tankgröße, zeigt zusätzlich den Füllstand in %.
+* `tank_size: 2400` – Tankgröße (gesamt), zeigt zusätzlich den Füllstand in %.
+* `tank_reserve: 400` – nicht nutzbare Restmenge am Tankboden. Sie wird vom Füllstand und von der Tankgröße abgezogen, die Reichweite endet damit bei „nutzbar leer“.
 * `reorder_days: 45` – Hinweis „Bald nachbestellen“, wenn die Reichweite darunter fällt.
 
 ## Sensoren & Benachrichtigungen (ab 0.3.0)

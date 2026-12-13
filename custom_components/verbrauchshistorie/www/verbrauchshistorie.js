@@ -8,7 +8,7 @@
  *   energy – Zählerstand (kWh/Wh, total_increasing): Verbrauch = Differenz
  */
 
-const VERSION = "0.4.0";
+const VERSION = "0.4.1";
 const PRICE_KEY = "verbrauchshistorie_prices";
 
 const I18N = {
@@ -31,10 +31,10 @@ const I18N = {
     base_fee: "Grundgebühr (optional)", per_month: "pro Monat", per_year: "pro Jahr", base_word: "Grundgebühr", base_hint: "Die Grundgebühr wird tageweise auf die Kosten umgelegt.",
     fc_title: "Hochrechnung Abrechnungsjahr", fc_until: "bis", fc_cons: "Verbrauch", fc_cost: "Kosten", fc_advance: "Abschlag", fc_back: "Nachzahlung", fc_credit: "Guthaben",
     fc_seasonal: "nach Vorjahresverlauf", fc_linear: "linear aus dem bisherigen Verbrauch", fc_since: "Abrechnungsjahr ab",
-    range_title: "Reichweite", range_days: "Tage", range_until: "bis etwa", range_about: "ca.", range_reach: "Tank reicht bis", range_tank: "Tank", range_reorder: "Bald nachbestellen", range_empty: "Tank leer", range_far: "mehr als 3 Jahre",
+    range_title: "Reichweite", range_days: "Tage", range_until: "bis etwa", range_about: "ca.", range_reach: "Tank reicht bis", range_tank: "Tank", range_usable: "nutzbar", range_reorder: "Bald nachbestellen", range_empty: "Tank leer", range_far: "mehr als 3 Jahre",
     range_seasonal: "nach Verbrauch im Vorjahr", range_recent: "nach dem Verbrauch der letzten Wochen", range_of: "von",
     f_advance: "Abschlag pro Monat (optional)", advance_hint: "Für den Vergleich mit der Hochrechnung (Nachzahlung / Guthaben).",
-    f_billing_month: "Abrechnungsjahr beginnt im Monat (1–12)", f_tank_size: "Tankgröße (optional)", f_reorder_days: "Nachbestellen ab (Tage Reichweite)",
+    f_billing_month: "Abrechnungsjahr beginnt im Monat (1–12)", f_tank_size: "Tankgröße gesamt (optional)", f_tank_reserve: "Nicht nutzbare Restmenge im Tank (optional)", f_reorder_days: "Nachbestellen ab (Tage Reichweite)",
     live_now: "Aktuell", live_meter: "Zählerstand", live_level: "Füllstand", save_failed: "Speichern fehlgeschlagen",
     f_power_entity: "Leistung (aktuell, optional)", f_meter_entity: "Zählerstand-Sensor (optional)",
     det_then: "damals", det_now: "heute", det_cons: "Verbrauch", det_temp: "Ø Temperatur", det_hgt: "Heizgradtage", det_per_hgt: "je Heizgradtag", det_adj: "temperaturbereinigt", det_colder: "kälter", det_warmer: "wärmer", det_hint: "Tipp: Mit „temperature_entity“ (Außentemperatur-Sensor) siehst du hier die Temperaturen im Vergleich.", det_no_prev: "Kein Vergleichszeitraum im Vorjahr vorhanden.", det_note_cold: "Es war {d} °C kälter – das erklärt einen Teil des Mehrverbrauchs.", det_note_warm: "Es war {d} °C wärmer – das erklärt einen Teil des geringeren Verbrauchs.", det_note_same: "Die Temperatur war ähnlich.", f_temperature_entity: "Außentemperatur-Sensor (optional)",
@@ -65,10 +65,10 @@ const I18N = {
     base_fee: "Base fee (optional)", per_month: "per month", per_year: "per year", base_word: "base fee", base_hint: "The base fee is spread over the days and added to the costs.",
     fc_title: "Billing year forecast", fc_until: "until", fc_cons: "Consumption", fc_cost: "Cost", fc_advance: "Advance payment", fc_back: "Back payment", fc_credit: "Credit",
     fc_seasonal: "based on last year's pattern", fc_linear: "linear from consumption so far", fc_since: "Billing year from",
-    range_title: "Range", range_days: "days", range_until: "until about", range_about: "about", range_reach: "Tank lasts until", range_tank: "Tank", range_reorder: "Order soon", range_empty: "Tank empty", range_far: "more than 3 years",
+    range_title: "Range", range_days: "days", range_until: "until about", range_about: "about", range_reach: "Tank lasts until", range_tank: "Tank", range_usable: "usable", range_reorder: "Order soon", range_empty: "Tank empty", range_far: "more than 3 years",
     range_seasonal: "based on last year's consumption", range_recent: "based on recent weeks", range_of: "of",
     f_advance: "Advance payment per month (optional)", advance_hint: "Used to compare with the forecast (back payment / credit).",
-    f_billing_month: "Billing year starts in month (1–12)", f_tank_size: "Tank size (optional)", f_reorder_days: "Reorder at (days of range)",
+    f_billing_month: "Billing year starts in month (1–12)", f_tank_size: "Total tank size (optional)", f_tank_reserve: "Unusable remaining volume (optional)", f_reorder_days: "Reorder at (days of range)",
     det_then: "then", det_now: "now", det_cons: "Consumption", det_temp: "Avg. temperature", det_hgt: "Heating degree days", det_per_hgt: "per degree day", det_adj: "temperature-adjusted", det_colder: "colder", det_warmer: "warmer", det_hint: "Tip: set \"temperature_entity\" (outdoor temperature sensor) to compare temperatures here.", det_no_prev: "No comparison period last year.", det_note_cold: "It was {d} °C colder – this explains part of the higher consumption.", det_note_warm: "It was {d} °C warmer – this explains part of the lower consumption.", det_note_same: "The temperature was similar.", f_temperature_entity: "Outdoor temperature sensor (optional)",
     live_now: "Now", live_meter: "Meter reading", live_level: "Level", save_failed: "Saving failed",
     f_power_entity: "Power (current, optional)", f_meter_entity: "Meter reading sensor (optional)",
@@ -534,13 +534,13 @@ class VerbrauchshistorieCard extends HTMLElement {
 
   setConfig(config) {
     if (!config || (!config.entity && !config.entities?.length)) throw new Error("entity oder entities fehlt / entity or entities is required");
-    const { entities, entity, name, mode, unit, decimals, min_drop, billing_month, tank_size, reorder_days, temperature_entity, ...base } = config;
+    const { entities, entity, name, mode, unit, decimals, min_drop, billing_month, tank_size, tank_reserve, reorder_days, temperature_entity, ...base } = config;
     const defaults = { mode: "power", decimals: 0, history_years: 3, min_drop: 0 };
-    const list = entities?.length ? entities : [{ entity, name, mode, unit, decimals, min_drop, billing_month, tank_size, reorder_days, temperature_entity }];
+    const list = entities?.length ? entities : [{ entity, name, mode, unit, decimals, min_drop, billing_month, tank_size, tank_reserve, reorder_days, temperature_entity }];
     this._items = list.map((e) => {
       const item = typeof e === "string" ? { entity: e } : { ...e };
       // gemeinsame Optionen der Karte dienen als Vorgabe für jeden Eintrag
-      for (const k of ["mode", "unit", "decimals", "min_drop", "billing_month", "tank_size", "reorder_days", "temperature_entity"]) if (item[k] === undefined && config[k] !== undefined) item[k] = config[k];
+      for (const k of ["mode", "unit", "decimals", "min_drop", "billing_month", "tank_size", "tank_reserve", "reorder_days", "temperature_entity"]) if (item[k] === undefined && config[k] !== undefined) item[k] = config[k];
       Object.keys(item).forEach((k) => item[k] === undefined && delete item[k]);
       return { ...defaults, ...base, ...item };
     });
@@ -559,7 +559,7 @@ class VerbrauchshistorieCard extends HTMLElement {
     const list = (this._items || []).filter((i) => i.entity).map((i) => ({
       entity_id: i.entity, mode: i.mode, name: i.name ?? null, unit: i.unit ?? null, currency: i.currency ?? null,
       power_entity: i.power_entity ?? null, min_drop: Number(i.min_drop) || 0, billing_month: Number(i.billing_month) || null,
-      tank_size: Number(i.tank_size) || null, reorder_days: Number(i.reorder_days) || null,
+      tank_size: Number(i.tank_size) || null, tank_reserve: Number(i.tank_reserve) || null, reorder_days: Number(i.reorder_days) || null,
       anomaly_factor: Number(i.anomaly_factor) || null, sensors: i.sensors === false ? false : null,
     }));
     const sig = JSON.stringify(list);
@@ -970,10 +970,13 @@ class VerbrauchshistorieCard extends HTMLElement {
       const level = parseFloat(st?.state);
       if (!Number.isFinite(level)) return "";
       const ds = (this._levels && this._levels[0] ? this._levels[0].t : null) ?? (this._events[0] ? this._events[0].t : Date.now());
-      const rf = rangeForecast(this._events, ds, level);
+      const reserve = Math.max(0, Number(c.tank_reserve) || 0);
+      const usable = Math.max(0, level - reserve); // nutzbarer Inhalt
+      const rf = rangeForecast(this._events, ds, usable);
       if (!rf) return "";
       const soon = rf.days != null && rf.days < (Number(c.reorder_days) || 45);
-      const tank = Number(c.tank_size) > 0 ? `<div class="fl"><span>${t.range_tank}</span><b>${Math.round((level / Number(c.tank_size)) * 100)} % (${this._fmt(level)} ${t.range_of} ${this._fmt(Number(c.tank_size))} ${unit})</b></div>` : "";
+      const cap = Number(c.tank_size) - reserve;
+      const tank = cap > 0 ? `<div class="fl"><span>${t.range_tank}</span><b>${Math.round((usable / cap) * 100)} % (${this._fmt(usable)} ${t.range_of} ${this._fmt(cap)} ${unit}${reserve ? " " + t.range_usable : ""})</b></div>` : "";
       const main = rf.method === "empty" ? t.range_empty : rf.days == null || !rf.date ? t.range_far : `${t.range_about} ${dfmt(rf.date)}`;
       return `<div class="fc${soon ? " warn" : ""}"><div class="fh">${t.range_title}</div>
         <div class="fl"><span>${t.range_reach}</span><b>${main}</b></div>
@@ -1162,8 +1165,8 @@ class VerbrauchshistorieCard extends HTMLElement {
 class VerbrauchshistorieCardEditor extends HTMLElement {
   setConfig(config) {
     const c = { ...config };
-    if (!c.entities) { c.entities = c.entity ? [{ entity: c.entity, mode: c.mode, name: c.name, unit: c.unit, decimals: c.decimals, min_drop: c.min_drop, billing_month: c.billing_month, tank_size: c.tank_size, reorder_days: c.reorder_days }] : []; }
-    for (const k of ["entity", "mode", "name", "unit", "decimals", "min_drop", "billing_month", "tank_size", "reorder_days"]) delete c[k];
+    if (!c.entities) { c.entities = c.entity ? [{ entity: c.entity, mode: c.mode, name: c.name, unit: c.unit, decimals: c.decimals, min_drop: c.min_drop, billing_month: c.billing_month, tank_size: c.tank_size, tank_reserve: c.tank_reserve, reorder_days: c.reorder_days }] : []; }
+    for (const k of ["entity", "mode", "name", "unit", "decimals", "min_drop", "billing_month", "tank_size", "tank_reserve", "reorder_days"]) delete c[k];
     c.entities = c.entities.map((e) => { const o = typeof e === "string" ? { entity: e } : { ...e }; Object.keys(o).forEach((k) => o[k] === undefined && delete o[k]); return o; });
     this._config = c;
     this._draw();
@@ -1206,6 +1209,7 @@ class VerbrauchshistorieCardEditor extends HTMLElement {
         { name: "min_drop", selector: { number: { min: 0, step: 0.1, mode: "box" } } },
         { name: "billing_month", selector: { number: { min: 1, max: 12, mode: "box" } } },
         { name: "tank_size", selector: { number: { min: 0, step: 1, mode: "box" } } },
+        { name: "tank_reserve", selector: { number: { min: 0, step: 1, mode: "box" } } },
         { name: "reorder_days", selector: { number: { min: 0, step: 1, mode: "box" } } },
       ];
       f.addEventListener("value-changed", (e) => {

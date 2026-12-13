@@ -43,6 +43,7 @@ ENTITY_CFG = vol.Schema(
         vol.Optional("min_drop"): _NUM,
         vol.Optional("billing_month"): _NUM,
         vol.Optional("tank_size"): _NUM,
+        vol.Optional("tank_reserve"): _NUM,
         vol.Optional("reorder_days"): _NUM,
         vol.Optional("anomaly_factor"): _NUM,
         vol.Optional("sensors"): vol.Any(None, bool),

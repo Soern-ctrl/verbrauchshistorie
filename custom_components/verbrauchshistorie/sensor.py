@@ -90,7 +90,7 @@ class VHSensor(VHEntity, SensorEntity):
         k = self._key
         if k in ("reach_days", "reach_date"):
             reach = r.get("reach") or {}
-            return {"method": reach.get("method"), "level": r.get("level")}
+            return {"method": reach.get("method"), "level": r.get("level"), "usable": r.get("usable")}
         f = r.get("forecast") or {}
         if k in ("forecast_consumption", "forecast_cost"):
             return {

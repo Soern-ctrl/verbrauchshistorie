@@ -71,12 +71,15 @@ class VHCoordinator(DataUpdateCoordinator[dict[str, dict[str, Any] | None]]):
                 level = float(state.state) if state else None
             except (TypeError, ValueError):
                 level = None
-            reach = an.range_forecast(daily, min(daily), level, now.date()) if daily and level is not None else None
-            tank = float(cfg.get("tank_size") or 0)
+            reserve = max(0.0, float(cfg.get("tank_reserve") or 0))
+            usable = max(0.0, level - reserve) if level is not None else None
+            reach = an.range_forecast(daily, min(daily), usable, now.date()) if daily and usable is not None else None
+            cap = float(cfg.get("tank_size") or 0) - reserve
             res.update(
                 level=level,
+                usable=usable,
                 reach=reach,
-                tank_percent=round(level / tank * 100, 1) if tank > 0 and level is not None else None,
+                tank_percent=round(usable / cap * 100, 1) if cap > 0 and usable is not None else None,
             )
             days = reach["days"] if reach else None
             res["reorder"] = (days is not None and days < float(cfg.get("reorder_days") or 45)) if reach else None

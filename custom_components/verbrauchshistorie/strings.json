@@ -29,10 +29,11 @@
           "name": "Name (optional)",
           "unit": "Unit (optional)",
           "power_entity": "Power sensor in W (energy only, for base load)",
-          "tank_size": "Tank size (level only)",
+          "tank_size": "Total tank size (level only)",
           "reorder_days": "Reorder below range in days (default 45)",
           "billing_month": "Billing year starts in month (1–12)",
-          "anomaly_factor": "Unusual consumption threshold (default 1.5)"
+          "anomaly_factor": "Unusual consumption threshold (default 1.5)",
+          "tank_reserve": "Unusable remaining volume (level only)"
         }
       },
       "remove": {
